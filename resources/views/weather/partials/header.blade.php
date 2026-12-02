@@ -31,6 +31,19 @@
             </button>
         </div>
     </div>
+    @if($dashboardHeader)
+        {{-- Dashboard (kiosk) layout: the header row is hidden, these float top-right and fade when idle. --}}
+        <div class="public-kiosk-controls" data-public-kiosk-controls x-cloak x-show="kioskControlsVisible">
+            <button type="button" data-public-fullscreen-button x-show="kioskFullscreenSupported" @click="toggleKioskFullscreen()"
+                    :aria-pressed="kioskIsFullscreen" aria-label="{{ __('Fullscreen') }}" title="{{ __('Fullscreen') }}">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/></svg>
+            </button>
+            <button type="button" data-public-kiosk-menu @click="$refs.settings.showModal(); menuOpen = true"
+                    aria-controls="public-settings" aria-haspopup="dialog" aria-label="{{ __('Menu') }}" title="{{ __('Menu') }}">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+            </button>
+        </div>
+    @endif
     <dialog id="public-settings" x-ref="settings" class="public-settings-dialog" aria-labelledby="public-settings-title"
             @keydown.tab="
                 const items = [...$el.querySelectorAll('button:not([disabled]), select:not([disabled]), input:not([disabled]), a[href]')].filter(item => item.getClientRects().length);
@@ -71,12 +84,46 @@
                 </select>
             </label>
         </div>
+        @if($dashboardHeader)
+            {{-- Dashboard (kiosk) layout: this browser's tiles. A saved arrangement replaces the station layout. --}}
+            <fieldset x-cloak x-show="isDashboardLayout && (kioskVisitorArrange || kioskAdmin)" class="border-t border-ui-line/10 pt-5" data-public-kiosk-tiles>
+                <legend class="sr-only">{{ __('Dashboard tiles') }}</legend>
+                <div class="flex items-center justify-between gap-3 mb-2">
+                    <span class="text-sm font-medium text-ui-secondary">{{ __('Dashboard tiles') }}</span>
+                    <button type="button" x-show="kioskHidden.length" @click="resetKioskTiles()" class="text-xs text-ui-link hover:underline">{{ __('Show all') }}</button>
+                </div>
+                <label class="flex items-center justify-between gap-3 text-sm font-medium text-ui-secondary mb-2">
+                    <span>{{ __('Arrange tiles') }}</span>
+                    <input type="checkbox" :checked="kioskArrange" @change="toggleKioskArrange(); $refs.settings.close()" class="w-5 h-5 rounded border-ui-border text-ui-accent-strong" data-public-kiosk-arrange>
+                </label>
+                <p class="text-xs text-ui-muted mb-2">{{ __('Drag a tile anywhere; other tiles move out of the way. Drag the corner handle to resize it.') }}</p>
+                <button type="button" x-show="kioskArranged" @click="resetKioskGrid()" class="text-xs text-ui-link hover:underline mb-3">{{ __('Reset arrangement') }}</button>
+                <p class="text-xs text-ui-muted mb-3" x-show="kioskVisitorArrange">{{ __('Tiles you untick are hidden on this device only. Fewer tiles means bigger tiles.') }}</p>
+                <p class="text-xs text-ui-muted mb-3" x-cloak x-show="!kioskVisitorArrange">{{ __('Visitors cannot rearrange. Change the tiles here, then choose Save as station default.') }}</p>
+                <div class="space-y-1 max-h-72 overflow-y-auto pr-1">
+                    <template x-for="tile in kioskTiles" :key="tile.id">
+                        <label class="flex items-center gap-3 py-1.5 text-sm text-ui-secondary">
+                            <input type="checkbox" :checked="isKioskTileShown(tile.id)" @change="toggleKioskTile(tile.id)" class="w-5 h-5 rounded border-ui-border text-ui-accent-strong">
+                            <span x-text="tile.label"></span>
+                        </label>
+                    </template>
+                </div>
+            </fieldset>
+        @endif
         @if(auth()->user()?->is_admin)
             <div class="border-t border-ui-line/10 pt-5 space-y-3">
                 @if($dashboardHeader)
                     <button type="button" @click="toggleEditMode(); $refs.settings.close()" class="block w-full text-left px-4 py-3 rounded-lg bg-ui-overlay/5 hover:bg-ui-overlay/10" data-public-edit-button>
-                        <span x-show="!editMode">{{ __('Edit') }}</span><span x-cloak x-show="editMode">{{ __('Done') }}</span>
+                        <span x-show="!(isDashboardLayout ? kioskArrange : editMode)">{{ __('Edit') }}</span><span x-cloak x-show="isDashboardLayout ? kioskArrange : editMode">{{ __('Done') }}</span>
                     </button>
+                    <button type="button" x-cloak x-show="isDashboardLayout" @click="saveKioskStationLayout()"
+                            data-kiosk-station-save data-kiosk-station-save-url="{{ route('admin.settings.dashboard-layout.update') }}"
+                            :disabled="kioskStationSave === 'saving'"
+                            class="block w-full text-left px-4 py-3 rounded-lg bg-ui-overlay/5 hover:bg-ui-overlay/10 disabled:opacity-60">
+                        {{ __('Save as station default') }}
+                    </button>
+                    <p x-cloak x-show="kioskStationSave === 'saved'" class="text-xs text-ui-muted px-4">{{ __('Saved. Visitors who switch to Dashboard see this layout.') }}</p>
+                    <p x-cloak x-show="kioskStationSave === 'error'" class="text-xs text-ui-muted px-4">{{ __('The layout could not be saved.') }}</p>
                 @endif
                 <a href="{{ route('admin.dashboard') }}" class="block px-4 py-3 rounded-lg bg-ui-accent-strong text-on-accent hover:bg-ui-action">{{ __('Admin') }}</a>
             </div>

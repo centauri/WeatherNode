@@ -979,3 +979,217 @@ html[data-public-theme] .public-settings-dialog select {
     border: 1px solid rgb(var(--wn-border)); border-radius: .5rem;
     background-color: rgb(var(--wn-card)); color: rgb(var(--wn-fg));
 }
+
+/* ==========================================================================
+   Compact layout: denser spacing on every public page.
+   The root font-size shrinks rem-based utilities; these rules cover the rest.
+   ========================================================================== */
+
+html[data-layout="compact"] #main-content { padding-top: var(--wn-space-page); padding-bottom: var(--wn-space-page); }
+html[data-layout="compact"] #site-header .public-header-grid { padding-top: .375rem; padding-bottom: .375rem; gap: .25rem 1rem; }
+html[data-layout="compact"] #site-nav > div > div { padding-top: .25rem; padding-bottom: .25rem; }
+html[data-layout="compact"] .sortable-widget:not(.card-flip-container),
+html[data-layout="compact"] .card-flip-front,
+html[data-layout="compact"] .card-flip-back { padding: var(--wn-space-card); }
+html[data-layout="compact"] .sortable-widget,
+html[data-layout="compact"] .card-flip-front,
+html[data-layout="compact"] .card-flip-back,
+html[data-layout="compact"] .edit-mode .sortable-widget::before { border-radius: var(--wn-radius-card); }
+html[data-layout="compact"] #dashboard-main-grid,
+html[data-layout="compact"] #sortable-media-row,
+html[data-layout="compact"] #sortable-widgets { gap: var(--wn-gap); }
+html[data-layout="compact"] #sortable-media-row,
+html[data-layout="compact"] #sortable-widgets { margin-top: var(--wn-gap); }
+html[data-layout="compact"] [id^="sortable-"][id$="-column"] > :not([hidden]) ~ :not([hidden]) { margin-top: var(--wn-gap); }
+html[data-layout="compact"] .quick-stats-bar { gap: .375rem; margin-bottom: var(--wn-gap); }
+html[data-layout="compact"] .stat-tile { padding: .5rem .375rem; }
+html[data-layout="compact"] #dashboard-status-bar { margin-bottom: var(--wn-gap); padding: .25rem .5rem; }
+html[data-layout="compact"] .stale-data-banner { margin-bottom: var(--wn-gap); padding: .5rem .75rem; }
+html[data-layout="compact"] #site-footer { margin-top: var(--wn-gap); padding-top: 1rem; }
+@media (min-width: 1024px) {
+    html[data-layout="compact"] #site-footer { padding-bottom: 1rem; }
+}
+
+/* ==========================================================================
+   Dashboard (TV / tablet kiosk) layout: tiles only, one screen, no scrolling.
+   The page script picks the column count and zoom; see fitKioskLayout() in dashboard.js.
+   ========================================================================== */
+
+/* Chrome goes away. The header element stays (height 0) because the settings dialog lives inside it. */
+html[data-layout="dashboard"] #site-header {
+    position: static !important;
+    height: 0;
+    border: 0;
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    transform: none !important;
+    box-shadow: none;
+}
+html[data-layout="dashboard"] #site-header .public-header-grid,
+html[data-layout="dashboard"] #site-nav,
+html[data-layout="dashboard"] #mobile-bottom-nav,
+html[data-layout="dashboard"] #site-footer,
+html[data-layout="dashboard"] #inline-ad-section,
+html[data-layout="dashboard"] #pwa-install-prompt,
+html[data-layout="dashboard"] #dashboard-status-bar:not(.has-alerts) {
+    display: none !important;
+}
+html[data-layout="dashboard"] #dashboard-status-bar.has-alerts,
+html[data-layout="dashboard"] .stale-data-banner {
+    grid-column: 1 / -1;
+    margin: 0;
+}
+html[data-layout="dashboard"] body[data-side-rails='enabled'] .side-rail-safe { max-width: none; }
+
+/* One screen. The floating-header script sets body padding on phones; undo it here. */
+html[data-layout="dashboard"],
+html[data-layout="dashboard"] body { height: 100%; overflow: hidden; }
+html[data-layout="dashboard"] body { padding-top: 0 !important; }
+
+html[data-layout="dashboard"] #main-content {
+    max-width: none !important;        /* beats .side-rail-safe and max-w-7xl */
+    width: 100%;
+    margin: 0;
+    padding: var(--wn-space-page);
+    box-sizing: border-box;
+    min-height: 0;                     /* the page script sets the real value (vh / zoom) inline */
+    zoom: var(--kiosk-zoom, 1);        /* the page script sets it inline too; the var keeps CSS and JS in sync */
+}
+/* Tiles live in the kiosk grid. The page's own containers become transparent, not hidden: a tile
+   Alpine renders there must have a size for a moment (the wind flip card measures itself once). */
+html[data-layout="dashboard"] #dashboard-main-grid,
+html[data-layout="dashboard"] #sortable-left-column,
+html[data-layout="dashboard"] #sortable-middle-column,
+html[data-layout="dashboard"] #sortable-right-column,
+html[data-layout="dashboard"] #sortable-media-row,
+html[data-layout="dashboard"] #sortable-widgets { display: contents; }
+/* Whatever is still in those containers (tiles the picker hides, or a tile Alpine just rendered and the
+   grid has not picked up yet) is parked off screen at a normal column width: measurable, never visible. */
+html[data-layout="dashboard"] #dashboard-main-grid .sortable-widget,
+html[data-layout="dashboard"] #sortable-media-row .sortable-widget,
+html[data-layout="dashboard"] #sortable-widgets .sortable-widget {
+    position: absolute;
+    left: -9999px;
+    top: 0;
+    width: 420px;
+    margin: 0 !important;
+    visibility: hidden;
+    pointer-events: none;
+}
+html[data-layout="dashboard"] #sortable-stats { margin: 0 0 var(--wn-gap); }
+html[data-layout="dashboard"] #dashboard-status-bar.has-alerts,
+html[data-layout="dashboard"] .stale-data-banner { margin: 0 0 var(--wn-gap); }
+
+/* The free grid (gridstack). Cards fill their cell; auto-sized cards get a row span from their content. */
+.kiosk-grid { position: relative; }
+.kiosk-grid .grid-stack-item-content {
+    overflow: hidden;
+    border-radius: var(--wn-radius-card);
+}
+.kiosk-grid .grid-stack-item-content > .sortable-widget {
+    min-height: 100%;
+    margin: 0 !important;
+    box-sizing: border-box;
+    border-radius: var(--wn-radius-card);
+}
+.kiosk-grid .sortable-widget:not(.card-flip-container),
+.kiosk-grid .card-flip-front,
+.kiosk-grid .card-flip-back { padding: var(--wn-space-card); }
+
+/* When the tiles cannot fit at a readable size the kiosk scrolls; the chrome stays hidden. */
+html[data-layout="dashboard"][data-kiosk-scroll],
+html[data-layout="dashboard"][data-kiosk-scroll] body {
+    height: auto;
+    overflow-y: auto;
+}
+
+/* No hover tilt or drag chrome on a TV. */
+html[data-layout="dashboard"] .card-3d,
+html[data-layout="dashboard"] .sortable-widget:not(.card-flip-container) {
+    transform: none !important;
+    transition: none !important;
+    will-change: auto !important;
+}
+html[data-layout="dashboard"] .card-3d:hover { box-shadow: none; }
+html[data-layout="dashboard"] .drag-handle { display: none !important; }
+html[data-layout="dashboard"] .overflow-x-auto { scrollbar-width: none; }
+html[data-layout="dashboard"] .overflow-x-auto::-webkit-scrollbar { display: none; }
+
+/* 16:9 media may use at most 42% of the screen height; the page script sets the value in layout px. */
+html[data-layout="dashboard"] .grid-stack-item[data-kiosk-auto="true"] [data-widget="webcam"] .aspect-video,
+html[data-layout="dashboard"] .grid-stack-item[data-kiosk-auto="true"] [data-widget="radar"] .aspect-video {
+    max-height: var(--kiosk-media-max, none);
+}
+/* In a card the visitor sized, the map or webcam picture fills whatever height is left; text stays as it is. */
+.kiosk-grid .grid-stack-item[data-kiosk-auto="false"] .grid-stack-item-content > [data-widget="radar"],
+.kiosk-grid .grid-stack-item[data-kiosk-auto="false"] .grid-stack-item-content > [data-widget="webcam"] {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+}
+.kiosk-grid .grid-stack-item[data-kiosk-auto="false"] [data-widget="radar"] > .aspect-video,
+.kiosk-grid .grid-stack-item[data-kiosk-auto="false"] [data-widget="webcam"] > .aspect-video {
+    flex: 1 1 auto;
+    min-height: 0;
+    aspect-ratio: auto;
+}
+
+/* Hide the grid until the first fit. If the script never runs, reveal it anyway. */
+html[data-layout="dashboard"]:not([data-kiosk-cols]) #main-content {
+    visibility: hidden;
+    animation: kiosk-reveal 0s 1.5s forwards;
+}
+@keyframes kiosk-reveal { to { visibility: visible; } }
+
+/* Arrange mode: drag a card anywhere, resize it by the corner handle; the grid shows where it lands. */
+html[data-layout="dashboard"][data-kiosk-arrange] .kiosk-grid .grid-stack-item-content {
+    outline: 2px dashed rgb(var(--wn-accent) / .7);
+    outline-offset: -2px;
+    cursor: move;
+}
+html[data-layout="dashboard"][data-kiosk-arrange] .kiosk-grid .grid-stack-item-content > .sortable-widget > * { pointer-events: none; }
+.kiosk-grid .grid-stack-placeholder > .placeholder-content {
+    border: 2px dashed rgb(var(--wn-accent));
+    background: rgb(var(--wn-accent) / .12);
+    border-radius: var(--wn-radius-card);
+}
+.kiosk-grid .grid-stack-item.ui-draggable-dragging .grid-stack-item-content,
+.kiosk-grid .grid-stack-item.ui-resizable-resizing .grid-stack-item-content {
+    box-shadow: 0 12px 40px rgb(0 0 0 / .5);
+    opacity: .9;
+}
+.kiosk-grid .grid-stack-item > .ui-resizable-handle { z-index: 20; }
+html[data-layout="dashboard"][data-kiosk-arrange] .kiosk-grid .grid-stack-item > .ui-resizable-handle { display: block !important; opacity: 1 !important; }
+
+/* A kiosk refreshes itself; the status bar's button would sit under the corner controls. */
+html[data-layout="dashboard"] #dashboard-status-bar button { display: none !important; }
+
+/* Floating kiosk controls: Fullscreen and Menu. Rendered in the header, outside the zoomed grid. */
+.public-kiosk-controls { display: none; }
+html[data-layout="dashboard"] .public-kiosk-controls {
+    display: flex;
+    gap: .25rem;
+    position: fixed;
+    top: .5rem;
+    right: .5rem;
+    z-index: 60;
+    opacity: .35;
+    transition: opacity .2s ease;
+}
+html[data-layout="dashboard"] .public-kiosk-controls:hover,
+html[data-layout="dashboard"] .public-kiosk-controls:focus-within { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+    html[data-layout="dashboard"] .public-kiosk-controls { transition: none; }
+}
+.public-kiosk-controls button {
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: .5rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgb(var(--wn-card) / .85);
+    color: rgb(var(--wn-fg));
+    border: 1px solid rgb(var(--wn-border));
+}

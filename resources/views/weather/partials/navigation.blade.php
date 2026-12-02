@@ -3,7 +3,7 @@
 @endphp
 
 <!-- Navigation Tabs - Hidden on mobile, shown on large screens -->
-<nav class="glass border-b border-ui-line/5 relative z-40 hidden lg:block" google-side-rail-overlap="false">
+<nav id="site-nav" class="glass border-b border-ui-line/5 relative z-40 hidden lg:block" google-side-rail-overlap="false">
     <div class="max-w-7xl mx-auto px-4">
         <div class="flex gap-1 overflow-x-auto py-2 text-sm">
             <a href="{{ route('home') }}" class="px-4 py-2 {{ request()->routeIs('home') ? 'bg-ui-accent-strong text-on-accent shadow-lg shadow-ui-accent/30' : 'hover:bg-ui-overlay/10 text-ui-secondary' }} rounded-lg font-medium transition-colors">{{ __('Home') }}</a>

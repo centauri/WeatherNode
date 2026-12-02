@@ -21,8 +21,12 @@ class PublicHeaderTest extends TestCase
                 ->assertSee('data-public-language', false)
                 ->assertSee('data-public-units', false)
                 ->assertSee('data-public-fx-toggle', false)
+                ->assertSee('data-public-layout-select', false)
                 ->assertDontSee('data-public-edit-button', false);
         }
+        // The kiosk controls belong to the dashboard page only; other pages fall back to the standard layout.
+        $this->get('/')->assertOk()->assertSee('data-public-kiosk-controls', false)->assertSee('data-public-fullscreen-button', false)->assertSee('data-public-kiosk-tiles', false)->assertSee('data-public-kiosk-arrange', false);
+        $this->get('/forecast')->assertOk()->assertDontSee('data-public-kiosk-controls', false)->assertDontSee('data-public-kiosk-tiles', false);
         // The provider shares this once at request boot; this test makes several requests in one app.
         \Illuminate\Support\Facades\View::share('siteTheme', 'flat');
         $this->get('/')->assertOk()->assertDontSee('data-public-fx-toggle', false);

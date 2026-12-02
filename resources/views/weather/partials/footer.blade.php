@@ -76,7 +76,7 @@
 @endphp
 
 @if($footerEnabled)
-<footer class="border-t border-ui-line/10 mt-8 py-8 pb-24 lg:pb-8 relative z-10">
+<footer id="site-footer" class="border-t border-ui-line/10 mt-8 py-8 pb-24 lg:pb-8 relative z-10">
     <div class="max-w-7xl mx-auto px-4">
         @if($isCompact)
         <!-- Compact Footer (when personal sections disabled) -->
@@ -335,7 +335,7 @@
 </footer>
 @else
 <!-- Minimal footer when footer disabled - but still show WeatherNode links -->
-<footer class="border-t border-ui-line/10 mt-8 py-6 pb-24 lg:pb-6 relative z-10">
+<footer id="site-footer" class="border-t border-ui-line/10 mt-8 py-6 pb-24 lg:pb-6 relative z-10">
     <div class="max-w-7xl mx-auto px-4">
         <div class="flex flex-col md:flex-row justify-between items-center gap-4 text-sm text-ui-muted">
             <div class="flex flex-wrap items-center gap-4">

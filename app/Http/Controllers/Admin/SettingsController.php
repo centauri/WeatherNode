@@ -25,6 +25,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
@@ -1383,6 +1384,9 @@ class SettingsController extends Controller
             'customTheme' => CustomTheme::stored(),
             'publishedCustomTheme' => CustomTheme::stored(true),
             'visitorPalettes' => PublicAppearance::visitorPalettes(),
+            'dashboardLayout' => PublicAppearance::storedDashboardLayout(),
+            'dashboardPublished' => PublicAppearance::dashboardPublished(),
+            'dashboardVisitorArrange' => PublicAppearance::visitorsMayArrangeDashboard(),
             'allGroups' => $this->groups,
         ]);
     }
@@ -1396,9 +1400,12 @@ class SettingsController extends Controller
             'appearance_theme' => ['required', 'in:fx,flat'],
             'appearance_palette' => ['sometimes', 'required', Rule::in(array_merge(array_keys(PublicAppearance::PALETTES), CustomTheme::stored() ? ['custom'] : []))],
             'appearance_color_mode' => ['sometimes', 'required', Rule::in(PublicAppearance::MODES)],
+            'appearance_layout' => ['sometimes', 'required', Rule::in(PublicAppearance::STATION_LAYOUTS)],
             'appearance_visitor_palettes_present' => ['sometimes', 'accepted'],
             'appearance_visitor_palettes' => ['sometimes', 'array', 'max:5'],
             'appearance_visitor_palettes.*' => ['required', 'string', 'distinct', Rule::in(array_merge(array_keys(PublicAppearance::PALETTES), CustomTheme::stored(true) ? ['custom'] : []))],
+            'appearance_dashboard_published' => ['sometimes', 'boolean'],
+            'appearance_dashboard_visitor_arrange' => ['sometimes', 'boolean'],
         ]);
         // Older clients posting only FX/Flat retain their existing colour settings.
         DB::transaction(function () use ($validated) {
@@ -1409,9 +1416,14 @@ class SettingsController extends Controller
             if (($validated['appearance_palette'] ?? null) === 'custom' && ! isset(PublicAppearance::settings()['custom'])) {
                 Setting::setValue('appearance.active_custom_theme', CustomTheme::stored(), 'json', 'appearance');
             }
-            foreach (['theme', 'palette', 'color_mode'] as $field) {
+            foreach (['theme', 'palette', 'color_mode', 'layout'] as $field) {
                 if (array_key_exists('appearance_'.$field, $validated)) {
                     Setting::setValue('appearance.'.$field, $validated['appearance_'.$field], 'select', 'appearance');
+                }
+            }
+            foreach (['dashboard_published', 'dashboard_visitor_arrange'] as $flag) {
+                if (array_key_exists('appearance_'.$flag, $validated)) {
+                    Setting::setValue('appearance.'.$flag, (bool) $validated['appearance_'.$flag], 'boolean', 'appearance');
                 }
             }
         });
@@ -1420,6 +1432,26 @@ class SettingsController extends Controller
         return redirect()
             ->route('admin.settings.appearance')
             ->with('success', __('Appearance settings saved.'));
+    }
+
+    /**
+     * Store the dashboard arrangement and show it to visitors who switch to Dashboard.
+     * Appearance settings can hide it again.
+     */
+    public function updateDashboardLayout(Request $request)
+    {
+        $payload = $request->json()->all() ?: $request->all();
+        $layout = PublicAppearance::normalizeDashboardLayout($payload);
+        if ($layout === null) {
+            throw ValidationException::withMessages([
+                'items' => __('The dashboard layout is not valid.'),
+            ]);
+        }
+        Setting::setValue('appearance.dashboard_layout', $layout, 'json', 'appearance');
+        Setting::setValue('appearance.dashboard_published', true, 'boolean', 'appearance');
+        $this->clearSettingsCache();
+
+        return response()->json(['ok' => true]);
     }
 
     /**

@@ -3592,5 +3592,21 @@
     "No data coming in": "Er komt geen data binnen",
     "Last reading :time": "Laatste meting :time",
     "No readings yet": "Nog geen metingen",
-    "Last error (:time):": "Laatste fout (:time):"
+    "Last error (:time):": "Laatste fout (:time):",
+    "Compact": "Compact",
+    "Default layout": "Standaardweergave",
+    "Fullscreen": "Volledig scherm",
+    "Public colour palette, colour mode, layout and visual effects": "Openbaar kleurenpalet, kleurmodus, weergave en visuele effecten",
+    "Compact uses smaller spacing and type on every public page. Visitors can pick Standard, Compact or Dashboard under Menu on the public site.": "Compact gebruikt kleinere afstanden en letters op elke openbare pagina. Bezoekers kiezen Standaard, Compact of Dashboard via Menu op de openbare site.",
+    "Dashboard tiles": "Dashboardtegels",
+    "Quick stats": "Snelle cijfers",
+    "Tiles you untick are hidden on this device only. Fewer tiles means bigger tiles.": "Tegels die je uitvinkt zijn alleen op dit apparaat verborgen. Minder tegels betekent grotere tegels.",
+    "Current weather": "Actueel weer",
+    "Extra temperatures": "Extra temperaturen",
+    "Arrange tiles": "Tegels indelen",
+    "Reset arrangement": "Indeling herstellen",
+    "Narrower": "Smaller",
+    "Wider": "Breder",
+    "Dashboard is a kiosk view for a TV or tablet. It hides the header, menus and footer and keeps the screen awake, so it is chosen per device and cannot be the station default. Open /?layout=dashboard on that device to start it. iPad Safari has no page fullscreen; use Add to Home Screen there.": "Dashboard is een kioskweergave voor een tv of tablet. Het verbergt de koptekst, menu's en voettekst en houdt het scherm aan. Je kiest het per apparaat; het kan geen standaard van het station zijn. Open /?layout=dashboard op dat apparaat om te starten. iPad Safari heeft geen volledig scherm voor pagina's; gebruik daar Zet op beginscherm.",
+    "Drag a tile anywhere; other tiles move out of the way. Drag the corner handle to resize it.": "Sleep een tegel waarheen je wilt; andere tegels schuiven opzij. Sleep aan de hoek om het formaat te wijzigen."
 }

@@ -13,7 +13,7 @@
                 </svg>
                 {{ __('Appearance') }}
             </h1>
-            <p class="text-gray-400 mt-1">{{ __('Public colour palette, colour mode and visual effects') }}</p>
+            <p class="text-gray-400 mt-1">{{ __('Public colour palette, colour mode, layout and visual effects') }}</p>
         </div>
         <a href="{{ route('admin.settings.index') }}" class="text-gray-400 hover:text-white transition-colors">
             ← {{ __('Back to Settings') }}
@@ -99,6 +99,39 @@
             </select>
             <p class="text-sm text-gray-400 mt-3">{{ __('Visitors can override this on the public site. System follows their device preference. The admin theme is separate.') }}</p>
         </div>
+
+        <div class="bg-gray-800/50 rounded-xl border border-gray-700 p-6">
+            <label for="appearance-layout" class="block text-lg font-semibold text-white mb-2">{{ __('Default layout') }}</label>
+            <select id="appearance-layout" name="appearance_layout" class="bg-gray-900 border-gray-600 text-white rounded-lg">
+                @foreach(\App\Support\PublicAppearance::STATION_LAYOUTS as $value)
+                    <option value="{{ $value }}" @selected(old('appearance_layout', $publicAppearance['layout'] ?? 'standard') === $value)>{{ __(\App\Support\PublicAppearance::LAYOUTS[$value]) }}</option>
+                @endforeach
+            </select>
+            <p class="text-sm text-gray-400 mt-3">{{ __('Compact uses smaller spacing and type on every public page. Visitors can pick Standard, Compact or Dashboard under Menu on the public site.') }}</p>
+            <p class="text-sm text-gray-400 mt-2">{{ __('Dashboard is a kiosk view for a TV or tablet. It hides the header, menus and footer and keeps the screen awake, so it is chosen per device and cannot be the station default. Open /?layout=dashboard on that device to start it. iPad Safari has no page fullscreen; use Add to Home Screen there.') }}</p>
+        </div>
+
+        <fieldset class="bg-gray-800/50 rounded-xl border border-gray-700 p-6">
+            <legend class="text-lg font-semibold text-white px-2">{{ __('Dashboard layout') }}</legend>
+            <p class="text-sm text-gray-400 mb-4">{{ __('Arrange the tiles on the public dashboard while you are signed in, then choose Save as station default. Visitors who switch to Dashboard see that layout. Uncheck the box below to stop showing it.') }}</p>
+            @if($dashboardLayout)
+                <p class="text-sm text-gray-300 mb-4">{{ __('Tiles saved') }}: {{ count($dashboardLayout['items']) }}. {{ __('Columns') }}: {{ $dashboardLayout['cols'] }}.</p>
+            @else
+                <p class="text-sm text-gray-300 mb-4">{{ __('No station layout saved yet.') }}</p>
+            @endif
+            <a href="{{ url('/?layout=dashboard') }}" class="inline-block mb-4 text-cyan-400 hover:underline">{{ __('Open the dashboard') }}</a>
+            <label class="flex items-center gap-3 text-white mb-3">
+                <input type="hidden" name="appearance_dashboard_published" value="0">
+                <input type="checkbox" name="appearance_dashboard_published" value="1" @checked(filter_var(old('appearance_dashboard_published', $dashboardPublished), FILTER_VALIDATE_BOOLEAN))>
+                {{ __('Show this layout to visitors who switch to Dashboard') }}
+            </label>
+            <label class="flex items-center gap-3 text-white">
+                <input type="hidden" name="appearance_dashboard_visitor_arrange" value="0">
+                <input type="checkbox" name="appearance_dashboard_visitor_arrange" value="1" @checked(filter_var(old('appearance_dashboard_visitor_arrange', $dashboardVisitorArrange), FILTER_VALIDATE_BOOLEAN))>
+                {{ __('Visitors may rearrange and hide tiles on their own device') }}
+            </label>
+            <p class="text-sm text-gray-400 mt-3">{{ __('A visitor arrangement stays in that browser and replaces the station layout. With this off, every visitor sees the station layout.') }}</p>
+        </fieldset>
 
         <fieldset class="bg-gray-800/50 rounded-xl border border-gray-700 p-6">
             <legend class="text-lg font-semibold text-white px-2">{{ __('Visitor theme choices') }}</legend>
