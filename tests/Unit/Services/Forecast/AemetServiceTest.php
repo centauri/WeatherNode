@@ -206,4 +206,98 @@ class AemetServiceTest extends TestCase
 
         $this->assertIsArray((new AemetService())->getHourlyForecast());
     }
+
+    /**
+     * The datos URL is JSON labelled ISO-8859-15. json_decode rejects those
+     * bytes, so json() returns null and the forecast is dropped with no data.
+     */
+    public function test_decodes_datos_json_published_as_iso_8859_15(): void
+    {
+        $this->configure('29059');
+        $payload = $this->hourlyPayload();
+        $payload[0]['productor'] = 'Agencia Estatal de Meteorología';
+        $payload[0]['prediccion']['dia'][0]['estadoCielo'][0]['descripcion'] = 'Día despejado';
+        $body = $this->iso885915Json($payload);
+
+        Http::fake([
+            'opendata.aemet.es/opendata/api/*' => Http::response([
+                'descripcion' => 'exito',
+                'estado' => 200,
+                'datos' => self::DATOS_URL,
+            ]),
+            self::DATOS_URL => Http::response($body, 200, ['Content-Type' => 'text/plain;charset=ISO-8859-15']),
+        ]);
+
+        $data = (new AemetService())->fetchForecast();
+
+        $this->assertIsArray($data);
+        $this->assertSame('Agencia Estatal de Meteorología', $data['hourly'][0]['productor']);
+        $this->assertSame('Día despejado', $data['hourly'][0]['prediccion']['dia'][0]['estadoCielo'][0]['descripcion']);
+        $this->assertSame(21.0, $data['forecast'][0]['temperature']);
+        $this->assertSame('clearsky', $data['forecast'][0]['symbol']);
+    }
+
+    /** The index response can use the same charset, which hides the datos URL. */
+    public function test_decodes_index_json_published_as_iso_8859_15(): void
+    {
+        $this->configure('29059');
+        $index = $this->iso885915Json([
+            'descripcion' => 'éxito',
+            'estado' => 200,
+            'datos' => self::DATOS_URL,
+        ]);
+
+        Http::fake([
+            'opendata.aemet.es/opendata/api/*' => Http::response($index, 200, ['Content-Type' => 'text/plain;charset=ISO-8859-15']),
+            self::DATOS_URL => Http::response($this->hourlyPayload()),
+        ]);
+
+        $data = (new AemetService())->fetchForecast();
+
+        $this->assertIsArray($data);
+        Http::assertSent(fn ($request) => $request->url() === self::DATOS_URL);
+        $this->assertSame(21.0, $data['forecast'][0]['temperature']);
+    }
+
+    /** A UTF-8 payload must stay UTF-8. Converting it as Latin would turn í into Ã­. */
+    public function test_leaves_utf8_accented_aemet_text_unchanged(): void
+    {
+        $this->configure();
+        $payload = $this->hourlyPayload();
+        $payload[0]['prediccion']['dia'][0]['estadoCielo'][0]['descripcion'] = 'Día despejado';
+
+        Http::fake([
+            'opendata.aemet.es/opendata/api/*' => Http::response(['estado' => 200, 'datos' => self::DATOS_URL]),
+            self::DATOS_URL => Http::response($payload),
+        ]);
+
+        $data = (new AemetService())->fetchForecast();
+
+        $this->assertSame('Día despejado', $data['hourly'][0]['prediccion']['dia'][0]['estadoCielo'][0]['descripcion']);
+    }
+
+    public function test_still_rejects_a_datos_body_that_is_not_json(): void
+    {
+        $this->configure();
+        Http::fake([
+            'opendata.aemet.es/opendata/api/*' => Http::response(['estado' => 200, 'datos' => self::DATOS_URL]),
+            self::DATOS_URL => Http::response('not-json', 200, ['Content-Type' => 'text/plain;charset=ISO-8859-15']),
+        ]);
+
+        $this->assertNull((new AemetService())->fetchForecast());
+    }
+
+    /** ISO-8859-15 JSON is not valid UTF-8, which is what makes json_decode fail. */
+    private function iso885915Json(array $payload): string
+    {
+        $utf8 = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $latin = mb_convert_encoding($utf8, 'ISO-8859-15', 'UTF-8');
+
+        $this->assertNotFalse($latin);
+        $this->assertFalse(mb_check_encoding($latin, 'UTF-8'));
+        $this->assertNull(json_decode($latin, true));
+        $this->assertSame(JSON_ERROR_UTF8, json_last_error());
+
+        return $latin;
+    }
 }

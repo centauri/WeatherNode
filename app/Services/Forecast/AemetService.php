@@ -5,6 +5,7 @@ namespace App\Services\Forecast;
 use App\Contracts\Forecast\ForecastServiceInterface;
 use App\Models\Setting;
 use Carbon\Carbon;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -97,7 +98,10 @@ class AemetService implements ForecastServiceInterface
             return null;
         }
 
-        $data = $response->json();
+        $data = $this->decodeAemetBody($response, 'index', $endpoint);
+        if (!is_array($data)) {
+            return null;
+        }
 
         if (!isset($data['datos']) || (int) ($data['estado'] ?? 0) !== 200) {
             Log::error('AEMET API returned no data URL', [
@@ -122,7 +126,39 @@ class AemetService implements ForecastServiceInterface
             return null;
         }
 
-        return $dataResponse->json();
+        return $this->decodeAemetBody($dataResponse, 'datos', $endpoint);
+    }
+
+    /**
+     * AEMET publishes the JSON as ISO-8859-15. json_decode rejects those bytes
+     * as malformed UTF-8, so Response::json() returns null and the forecast
+     * disappears without a parse error.
+     */
+    private function decodeAemetBody(Response $response, string $step, string $endpoint): ?array
+    {
+        $decoded = $response->json();
+        if (is_array($decoded)) {
+            return $decoded;
+        }
+
+        $converted = mb_convert_encoding($response->body(), 'UTF-8', 'ISO-8859-15');
+        $decoded = is_string($converted) ? json_decode($converted, true) : null;
+        if (is_array($decoded)) {
+            Log::warning('AEMET JSON decoded after ISO-8859-15 conversion', [
+                'step' => $step,
+                'endpoint' => $endpoint,
+            ]);
+
+            return $decoded;
+        }
+
+        Log::error('AEMET response was not valid JSON', [
+            'step' => $step,
+            'endpoint' => $endpoint,
+            'json_error' => json_last_error_msg(),
+        ]);
+
+        return null;
     }
 
     public function getHourlyForecast(int $hours = 48): array
