@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>{{ __('Live preview') }}</title>
-    <link rel="stylesheet" href="{{ asset('css/public-theme.css') }}?v={{ filemtime(public_path('css/public-theme.css')) }}">
+    <link rel="stylesheet" href="/css/public-theme.css?v={{ filemtime(public_path('css/public-theme.css')) }}">
     @vite('resources/css/app.css')
     <style id="preview-colours"></style>
 </head>

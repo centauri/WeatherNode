@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html @if(isset($publicAppearance['custom'])) data-custom-theme @endif data-public-theme="{{ $publicAppearance['palette'] ?? 'weathernode' }}" data-default-color-mode="{{ $publicAppearance['mode'] ?? 'dark' }}" data-color-mode="{{ ($publicAppearance['mode'] ?? 'dark') === 'light' ? 'light' : 'dark' }}" lang="{{ $jsLocale ?? app()->getLocale() }}" class="{{ ($publicAppearance['mode'] ?? 'dark') === 'light' ? '' : 'dark' }} has-weather-bg">
+<html @if(isset($publicAppearance['custom'])) data-custom-theme @endif data-public-theme="{{ $publicAppearance['palette'] ?? 'weathernode' }}" data-default-color-mode="{{ $publicAppearance['mode'] ?? 'dark' }}" data-default-layout="{{ $publicAppearance['layout'] ?? 'standard' }}" data-layout="{{ $publicAppearance['layout'] ?? 'standard' }}" data-layout-dashboard data-color-mode="{{ ($publicAppearance['mode'] ?? 'dark') === 'light' ? 'light' : 'dark' }}" lang="{{ $jsLocale ?? app()->getLocale() }}" class="{{ ($publicAppearance['mode'] ?? 'dark') === 'light' ? '' : 'dark' }} has-weather-bg">
 @php
     $activeLocale = $activeLocale ?? app()->getLocale();
     $activeUnits = $activeUnits ?? 'metric';
@@ -489,6 +489,7 @@
 @endphp
 <head>
     <x-public-theme-head />
+    <script type="application/json" id="kiosk-station-layout">@json(\App\Support\PublicAppearance::dashboardForVisitor())</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     @php
@@ -876,6 +877,13 @@
             'Season',
             'Sensor',
             'Settings',
+            'Quick stats',
+            'Current weather',
+            'Indoor',
+            'Extra temperatures',
+            'Advertisement',
+            'Narrower',
+            'Wider',
             'Shallow',
             'Showers',
             'Small hail',
@@ -1129,8 +1137,8 @@
 
         <!-- Status Bar: Last Updated, Alert summary & Refresh -->
         {{-- On mobile wraps to 2 rows: row-1 = status+button, row-2 = alert summary --}}
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 mb-4 px-3 py-2 rounded-lg border transition-colors"
-             :class="alerts.length === 0 ? 'bg-ui-overlay/5 border-ui-line/10' : ''"
+        <div id="dashboard-status-bar" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 mb-4 px-3 py-2 rounded-lg border transition-colors"
+             :class="{ 'has-alerts': alerts.length > 0, 'bg-ui-overlay/5 border-ui-line/10': alerts.length === 0 }"
              :style="alerts.length > 0 ? 'background:' + (alerts[0]?.severity_color||'#FBEA55') + '14; border-color:' + (alerts[0]?.severity_color||'#FBEA55') + '40' : ''">
 
             <!-- Left: refresh / last-updated / live — row 1 left on mobile, row 1 left on desktop -->
@@ -1222,7 +1230,7 @@
         @include('weather.partials.quick-stats')
 
         <!-- Main Grid -->
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4">
+        <div id="dashboard-main-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4">
             
 	            <!-- LEFT COLUMN - Sortable -->
 		            <div id="sortable-left-column" class="col-span-1 md:col-span-1 lg:col-span-4 space-y-4">
@@ -5136,6 +5144,7 @@
     <div x-cloak
          x-show="showCookieBanner"
          x-transition.opacity.duration.250ms
+         data-public-cookie-banner
          class="fixed inset-x-0 bottom-24 lg:bottom-4 px-4"
          google-side-rail-overlap="true"
          style="z-index: 2147483000;">

@@ -34,7 +34,7 @@ class VisitorThemesTest extends TestCase
         $payload = ['appearance_theme' => 'fx', 'appearance_visitor_palettes_present' => '1', 'appearance_visitor_palettes' => ['ocean', 'solar-flare']];
         $this->post(route('admin.settings.appearance.update'), $payload)->assertSessionHasNoErrors();
         $this->assertSame(['ocean', 'solar-flare'], array_keys(PublicAppearance::visitorPalettes()));
-        $this->assertSame(['palette' => 'weathernode', 'mode' => 'dark'], PublicAppearance::settings());
+        $this->assertSame(['palette' => 'weathernode', 'mode' => 'dark', 'layout' => 'standard'], PublicAppearance::settings());
         // Older clients omit these settings and must not disable visitors' choices.
         $this->post(route('admin.settings.appearance.update'), ['appearance_theme' => 'flat'])->assertSessionHasNoErrors();
         $this->assertCount(2, PublicAppearance::visitorPalettes());

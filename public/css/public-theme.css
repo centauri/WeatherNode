@@ -497,3 +497,31 @@ html[data-public-theme][data-color-mode="light"] .weather-section-tab.bg-cyan-60
 html[data-public-theme][data-color-mode="light"] .weather-section-tab.bg-orange-500 { background-color: #c2410c; }
 /* Transparent annotation labels sit on the chart surface. Keep threshold lines coloured. */
 html[data-public-theme][data-color-mode="light"] .weather-chart-label { fill: rgb(var(--wn-fg)); }
+
+/* Layout density. Tailwind spacing, type and radius utilities are rem-based, so the root
+   font-size does most of the work for Compact; the tokens cover the few hand-written rules. */
+html[data-public-theme] {
+    --wn-text-scale: 1;
+    --wn-space-page: 1rem;
+    --wn-space-card: 1.25rem;
+    --wn-gap: 1rem;
+    --wn-radius-card: 1rem;
+}
+html[data-layout="compact"] {
+    font-size: 87.5%;
+    --wn-text-scale: .875;
+    --wn-space-page: .5rem;
+    --wn-space-card: .75rem;
+    --wn-gap: .5rem;
+    --wn-radius-card: .625rem;
+}
+/* Dashboard keeps the root size; the page script scales the whole grid to the screen. */
+html[data-layout="dashboard"] {
+    --wn-space-page: .75rem;
+    --wn-space-card: 1rem;
+    --wn-gap: .75rem;
+    --wn-radius-card: .75rem;
+}
+/* Keep the content and drawer widths in pixels when the root font shrinks. */
+html[data-layout="compact"] .max-w-7xl { max-width: calc(80rem / var(--wn-text-scale)); }
+html[data-layout="compact"] .public-settings-dialog { width: min(calc(24rem / var(--wn-text-scale)), 100%); }

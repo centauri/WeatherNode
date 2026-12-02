@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+- New Layout choice under Menu on the public site: Standard, Compact (smaller spacing and type on every page) or Dashboard. Dashboard is a kiosk view for a TV or tablet: it hides the header, menus and footer, packs and scales the tiles to fill one screen (scrolling only when they would get too small to read), keeps the screen awake and has a Fullscreen button. Each device can untick tiles under Menu → Dashboard tiles to show fewer, bigger tiles, and Arrange tiles turns the view into a free grid where tiles can be dragged anywhere and resized. Open `/?layout=dashboard` on the device to start it. The station owner can set Standard or Compact as the default under Settings → Appearance
+- The station owner can save the arranged dashboard as the station layout from the public dashboard menu. Visitors who switch to Dashboard and have not arranged this browser see that layout. Settings → Appearance can hide it again. A second switch turns off rearranging, so every visitor sees the station layout. A visitor arrangement stays in that browser and replaces the station layout while rearranging is allowed
+
 ## [2026.10.3] - 2026-10-21
 
 - Security fix: the Docker image now runs PHP 8.4.27, which fixes PHP2Shell (CVE-2026-109618 and CVE-2026-109619). These critical bugs let an attacker run code on the server without logging in. Update now. If you install by hand, update PHP itself to 8.5.12, 8.4.27, 8.3.36 or 8.2.35 or newer

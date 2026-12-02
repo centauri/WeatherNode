@@ -1,4 +1,4 @@
-@props(['labelled' => false])
+@props(['labelled' => false, 'layout' => true])
 @php($visitorPalettes = \App\Support\PublicAppearance::visitorPalettes())
 @if($visitorPalettes)
 <label class="public-theme-control">
@@ -18,3 +18,12 @@
         <option value="system">{{ __('System') }}</option>
     </select>
 </label>
+@if($layout)
+<label class="public-theme-control">
+    <span class="{{ $labelled ? 'text-sm font-medium text-ui-secondary' : 'sr-only' }}">{{ __('Layout') }}</span>
+    <select data-public-layout-select aria-label="{{ __('Layout') }}">
+        <option value="default">{{ __('Station default') }}</option>
+        @foreach(\App\Support\PublicAppearance::LAYOUTS as $id => $label)<option value="{{ $id }}">{{ __($label) }}</option>@endforeach
+    </select>
+</label>
+@endif
