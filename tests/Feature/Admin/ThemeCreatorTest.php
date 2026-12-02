@@ -84,7 +84,7 @@ class ThemeCreatorTest extends TestCase
         $this->assertSame('flat', Setting::getValue('appearance.theme'));
         $this->assertSame('light', Setting::getValue('display.theme'));
         $this->post(route('admin.settings.theme-creator.reset'))->assertSessionHasNoErrors();
-        $this->assertSame(['palette' => 'weathernode', 'mode' => 'dark'], PublicAppearance::settings());
+        $this->assertSame(['palette' => 'weathernode', 'mode' => 'dark', 'layout' => 'standard'], PublicAppearance::settings());
         $this->assertSame($theme, CustomTheme::stored());
         $this->assertSame('flat', Setting::getValue('appearance.theme'));
     }
@@ -98,7 +98,7 @@ class ThemeCreatorTest extends TestCase
         $this->post(route('admin.settings.appearance.update'), ['appearance_theme' => 'fx', 'appearance_palette' => 'custom'])->assertSessionHasNoErrors();
         $this->assertSame($this->theme(), PublicAppearance::settings()['custom']);
         $this->post(route('admin.settings.appearance.update'), ['appearance_theme' => 'fx', 'appearance_palette' => 'ocean'])->assertSessionHasNoErrors();
-        $this->assertSame(['palette' => 'ocean', 'mode' => 'dark'], PublicAppearance::settings());
+        $this->assertSame(['palette' => 'ocean', 'mode' => 'dark', 'layout' => 'standard'], PublicAppearance::settings());
     }
 
     public function test_bad_imports_cannot_change_saved_or_active_settings(): void
@@ -150,7 +150,7 @@ class ThemeCreatorTest extends TestCase
         $this->get('/missing-custom-theme')->assertNotFound()->assertSee('--wn-card:49 35 69;', false);
         $this->assertStringNotContainsString('--wn-data-', CustomTheme::css($this->theme()));
         Setting::setValue('appearance.active_custom_theme', ['bad' => 'data'], 'json', 'appearance');
-        $this->assertSame(['palette' => 'weathernode', 'mode' => 'dark'], PublicAppearance::settings());
+        $this->assertSame(['palette' => 'weathernode', 'mode' => 'dark', 'layout' => 'standard'], PublicAppearance::settings());
         $this->get('/login')->assertOk()->assertDontSee('id="public-custom-theme"', false);
     }
 }

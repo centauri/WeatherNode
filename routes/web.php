@@ -533,6 +533,7 @@ Route::prefix('admin')
         Route::post('/settings/theme-creator/reset', [ThemeCreatorController::class, 'reset'])->name('settings.theme-creator.reset');
         Route::get('/settings/appearance', [SettingsController::class, 'appearance'])->name('settings.appearance');
         Route::post('/settings/appearance', [SettingsController::class, 'updateAppearance'])->name('settings.appearance.update');
+        Route::post('/settings/dashboard-layout', [SettingsController::class, 'updateDashboardLayout'])->name('settings.dashboard-layout.update');
         Route::get('/settings/alerts', [SettingsController::class, 'alerts'])->name('settings.alerts');
         Route::post('/settings/alerts', [SettingsController::class, 'updateAlerts'])->name('settings.alerts.update');
         Route::get('/settings/notifications', [SettingsController::class, 'notifications'])->name('settings.notifications');

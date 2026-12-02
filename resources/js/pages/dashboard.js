@@ -11,6 +11,51 @@ const hybridSsrEnabled = window.__METEO_DASHBOARD_HYBRID__ === true;
 // greyed out on every default install.
 const RADAR_MAX_ZOOM = 10;
 const RADAR_MAX_DATA_ZOOM = 7;
+
+// Dashboard (kiosk) layout: a free gridstack grid per device, zoomed to fit the screen.
+const KIOSK_MIN_COL_LAYOUT_PX = 200;   // a column never lays out narrower than this
+const KIOSK_TARGET_COL_PX = 300;       // the default column count aims at columns this wide at zoom 1
+const KIOSK_MAX_COLS = 12;
+const KIOSK_MAX_ZOOM = 2.5;
+const KIOSK_MIN_ZOOM = 0.6;            // below this the kiosk scrolls instead of shrinking further
+const KIOSK_CELL_HEIGHT = 40;          // layout px per grid row
+const KIOSK_CONTROLS_IDLE_MS = 4000;
+const KIOSK_HIDDEN_KEY = 'weathernode.public.dashboard-hidden'; // per-device tile choice for the kiosk view
+const KIOSK_GRID_KEY = 'weathernode.public.dashboard-grid';     // per-device positions and sizes for the kiosk view
+// Tiles designed for the wide left and middle columns start two columns wide.
+const KIOSK_WIDE_TILES = ['current', 'wind', 'pressure', 'forecast', 'hourly', 'rain', 'webcam', 'radar'];
+
+/** Station layout published for visitors. An unpublished layout is not in this payload. */
+function readKioskStationConfig() {
+    const empty = { arrange: true, cols: 0, items: {}, hidden: [] };
+    try {
+        const parsed = JSON.parse(document.getElementById('kiosk-station-layout')?.textContent || 'null');
+        if (!parsed || typeof parsed !== 'object') return empty;
+        const grid = sanitizeKioskStored(parsed);
+        const hidden = Array.isArray(parsed.hidden)
+            ? parsed.hidden.filter((id) => typeof id === 'string' && /^[a-z0-9_-]+$/.test(id))
+            : [];
+        return { arrange: parsed.arrange !== false, cols: grid.cols, items: grid.items, hidden };
+    } catch {
+        return empty;
+    }
+}
+
+function sanitizeKioskStored(stored) {
+    const clean = { cols: 0, items: {} };
+    if (!stored || typeof stored !== 'object') return clean;
+    if (Number.isInteger(stored.cols) && stored.cols >= 1 && stored.cols <= KIOSK_MAX_COLS) clean.cols = stored.cols;
+    if (stored.items && typeof stored.items === 'object') {
+        Object.entries(stored.items).forEach(([id, item]) => {
+            if (!/^[a-z0-9_-]+$/.test(id) || !item || typeof item !== 'object') return;
+            const ok = ['x', 'y', 'w', 'h'].every((key) => Number.isInteger(item[key]) && item[key] >= 0);
+            if (!ok || item.w < 1 || item.h < 1) return;
+            if (clean.cols && (item.w > clean.cols || item.x > clean.cols - item.w)) return;
+            clean.items[id] = { x: item.x, y: item.y, w: item.w, h: item.h, auto: item.auto !== false };
+        });
+    }
+    return clean;
+}
 const initialPayload = (window.__METEO_DASHBOARD_INITIAL__ && typeof window.__METEO_DASHBOARD_INITIAL__ === 'object')
     ? window.__METEO_DASHBOARD_INITIAL__
     : null;
@@ -1271,6 +1316,7 @@ function weatherDashboard() {
                 _radarLastGenerated: null,
                 _radarVisibilityListener: null,
                 _radarMapInitialized: false,
+                _radarMapInitPending: false,
                 _radarPendingLayer: null,
                 _radarSwapToken: 0,
                 radarFrameTimeLabel: '',
@@ -1279,6 +1325,46 @@ function weatherDashboard() {
                 _visibilityListener: null,
                 _onlineListener: null,
                 _offlineListener: null,
+                // Dashboard (kiosk) layout state; see initKioskLayout().
+                isDashboardLayout: document.documentElement.dataset.layout === 'dashboard',
+                kioskControlsVisible: true,
+                kioskFullscreenSupported: false,
+                kioskIsFullscreen: false,
+                _wakeLock: null,
+                _kioskResizeObserver: null,
+                _kioskFitTimer: null,
+                _kioskFitRaf: null,
+                _kioskFitting: false,
+                _kioskFittedHeight: 0,
+                _kioskRadarSize: '',
+                _kioskScroll: false,
+                // Per-device tile picker for the kiosk view: ids hidden on this device only.
+                kioskTiles: [],
+                kioskHidden: [],
+                // False when the station owner has turned off visitor rearranging.
+                kioskVisitorArrange: readKioskStationConfig().arrange,
+                // The station save button is rendered only for an admin.
+                kioskAdmin: Boolean(document.querySelector('[data-kiosk-station-save]')),
+                kioskStationSave: '',
+                // Free grid (gridstack) for the kiosk view: per-device positions and sizes.
+                kioskArrange: false,
+                _kioskGesture: false,
+                kioskGridCols: 0,
+                kioskGridStored: false,
+                kioskGridLocked: false,
+                _kioskGrid: null,
+                _kioskGridHost: null,
+                _kioskGridModule: null,
+                _kioskGridBuilding: false,
+                _kioskColsSearchDue: false,
+                _kioskStoredItems: {},
+                _kioskArrangeClick: null,
+                _kioskIdleTimer: null,
+                _kioskFallbackInterval: null,
+                _kioskLayoutListener: null,
+                _kioskResizeListener: null,
+                _kioskFullscreenListener: null,
+                _kioskActivityListener: null,
                 _isFetchingData: false,
 
 	                async init() {
@@ -1333,6 +1419,7 @@ function weatherDashboard() {
                     // Initialize visibility tracking
                     this.initVisibilityTracking();
                     this.initConnectivityTracking();
+                    this.initKioskLayout();
 
                     const hasInitialPayload = hybridSsrEnabled && initialPayload && initialPayload.success;
                     if (hasInitialPayload) {
@@ -1408,6 +1495,660 @@ function weatherDashboard() {
 	                },
 
                 // Cleanup function for proper memory management
+                /* ------------------------------------------------------------------
+                   Dashboard (kiosk) layout: a free grid that fills one screen.
+                   Tiles move into one gridstack grid (per-device positions and
+                   sizes); this code keeps auto-sized tiles at their content height
+                   and picks the zoom that fits the grid to the viewport.
+                   ------------------------------------------------------------------ */
+                initKioskLayout() {
+                    this._kioskLayoutListener = (event) => {
+                        const layout = event.detail?.layout ?? document.documentElement.dataset.layout;
+                        const on = layout === 'dashboard';
+                        if (on && !this.isDashboardLayout) this.enterDashboardLayout();
+                        else if (!on && this.isDashboardLayout) this.leaveDashboardLayout();
+                        else if (on) this.scheduleKioskFit(50);
+                    };
+                    window.addEventListener('weathernode:theme-change', this._kioskLayoutListener);
+
+                    this._kioskResizeListener = () => {
+                        if (!this.isDashboardLayout) return;
+                        this._kioskColsSearchDue = !this.kioskGridLocked; // a saved or station grid keeps its column count
+                        this.scheduleKioskFit(150);
+                    };
+                    window.addEventListener('resize', this._kioskResizeListener);
+                    window.addEventListener('orientationchange', this._kioskResizeListener);
+
+                    this._kioskFullscreenListener = () => {
+                        this.kioskIsFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+                        if (this.isDashboardLayout) {
+                            this.scheduleKioskFit(50);
+                            this.requestWakeLock();
+                        }
+                    };
+                    document.addEventListener('fullscreenchange', this._kioskFullscreenListener);
+                    document.addEventListener('webkitfullscreenchange', this._kioskFullscreenListener);
+
+                    const root = document.documentElement;
+                    const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+                    this.kioskFullscreenSupported = Boolean(root.requestFullscreen || root.webkitRequestFullscreen) && !standalone;
+                    this.kioskIsFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+
+                    this.kioskHidden = this.readKioskHidden();
+                    this.applyKioskHidden();
+
+                    if (this.isDashboardLayout) {
+                        this.enterDashboardLayout();
+                    }
+                },
+
+                /* Tile picker: the admin decides which widgets exist; a kiosk may leave some out. */
+                readKioskHidden() {
+                    const station = readKioskStationConfig();
+                    this.kioskVisitorArrange = station.arrange;
+                    if (station.arrange) {
+                        try {
+                            const raw = localStorage.getItem(KIOSK_HIDDEN_KEY);
+                            if (raw !== null) {
+                                const stored = JSON.parse(raw);
+                                if (Array.isArray(stored)) return stored.filter((id) => typeof id === 'string' && /^[a-z0-9_-]+$/.test(id));
+                            }
+                        } catch {
+                            // Blocked or broken storage falls through to the station list.
+                        }
+                    }
+                    return station.hidden;
+                },
+
+                persistKioskHidden() {
+                    if (!this.kioskVisitorArrange) return;
+                    try {
+                        // An empty list is a real choice: it overrides tiles the station layout hides.
+                        localStorage.setItem(KIOSK_HIDDEN_KEY, JSON.stringify(this.kioskHidden));
+                    } catch {
+                        // Blocked storage: the choice still applies to this page.
+                    }
+                },
+
+                /** The stats bar is hidden with a stylesheet; hidden widgets simply stay out of the grid. */
+                applyKioskHidden() {
+                    let style = document.getElementById('kiosk-hidden-tiles');
+                    if (!style) {
+                        style = document.createElement('style');
+                        style.id = 'kiosk-hidden-tiles';
+                        document.head.appendChild(style);
+                    }
+                    style.textContent = this.kioskHidden.includes('stats') ? 'html[data-layout="dashboard"] #sortable-stats { display: none !important; }' : '';
+                    if (this.isDashboardLayout) this.syncKioskGrid();
+                },
+
+                /** The picker lists what the admin enabled, labelled from the tile headings. */
+                refreshKioskTiles() {
+                    const main = document.getElementById('main-content');
+                    if (!main) return;
+                    const tiles = [];
+                    const stats = document.getElementById('sortable-stats');
+                    if (stats) tiles.push({ id: 'stats', label: t('Quick stats') });
+                    const seen = new Set();
+                    // The ads tile can be moved but never hidden, so it is not offered here.
+                    main.querySelectorAll('.sortable-widget[data-widget]:not(.ssr-fallback-block)').forEach((el) => {
+                        const id = el.dataset.widget;
+                        if (!id || id === 'ads' || seen.has(id)) return;
+                        seen.add(id);
+                        tiles.push({ id, label: this.kioskTileLabel(el) });
+                    });
+                    this.kioskTiles = tiles;
+                },
+
+                /** Tiles without a heading, or with one shared by another tile, get a fixed label. */
+                kioskTileLabel(el) {
+                    const overrides = { current: t('Current weather'), indoor: t('Indoor'), extra_temps: t('Extra temperatures'), ads: t('Advertisement') };
+                    const id = el.dataset.widget;
+                    const heading = el.querySelector('h2, h3');
+                    return overrides[id] || (heading?.textContent || '').replace(/\s+/g, ' ').trim() || id.replace(/_/g, ' ');
+                },
+
+                isKioskTileShown(id) {
+                    return !this.kioskHidden.includes(id);
+                },
+
+                toggleKioskTile(id) {
+                    if (!this.kioskVisitorArrange && !this.kioskAdmin) return;
+                    this.kioskHidden = this.kioskHidden.includes(id)
+                        ? this.kioskHidden.filter((hidden) => hidden !== id)
+                        : [...this.kioskHidden, id];
+                    this.persistKioskHidden();
+                    this.applyKioskHidden();
+                },
+
+                resetKioskTiles() {
+                    this.kioskHidden = [];
+                    this.persistKioskHidden();
+                    this.applyKioskHidden();
+                },
+
+                /* Stored grid ------------------------------------------------------- */
+                readKioskGrid() {
+                    try {
+                        return sanitizeKioskStored(JSON.parse(localStorage.getItem(KIOSK_GRID_KEY) || '{}'));
+                    } catch {
+                        return { cols: 0, items: {} };
+                    }
+                },
+
+                /** This browser's arrangement wins. Otherwise the published station layout, then automatic placement. */
+                resolveKioskGrid() {
+                    const station = readKioskStationConfig();
+                    this.kioskVisitorArrange = station.arrange;
+                    if (station.arrange) {
+                        const local = this.readKioskGrid();
+                        if (Object.keys(local.items).length) return { cols: local.cols, items: local.items, personal: true };
+                    }
+                    if (Object.keys(station.items).length) return { cols: station.cols, items: station.items, personal: false };
+                    return { cols: 0, items: {}, personal: false };
+                },
+
+                persistKioskGrid() {
+                    if (!this._kioskGrid || !this.kioskVisitorArrange) return;
+                    const items = {};
+                    this._kioskGrid.engine.nodes.forEach((node) => {
+                        const id = node.el?.dataset.kioskId;
+                        if (!id) return;
+                        items[id] = { x: node.x, y: node.y, w: node.w, h: node.h, auto: node.el.dataset.kioskAuto !== 'false' };
+                    });
+                    this.kioskGridStored = Object.keys(items).length > 0;
+                    this.kioskGridLocked = this.kioskGridStored;
+                    try {
+                        localStorage.setItem(KIOSK_GRID_KEY, JSON.stringify({ cols: this.kioskGridCols, items }));
+                    } catch {
+                        // Blocked storage: the grid still applies to this page.
+                    }
+                },
+
+                get kioskArranged() {
+                    return this.kioskGridStored;
+                },
+
+                kioskDefaultCols() {
+                    return Math.max(1, Math.min(KIOSK_MAX_COLS, Math.round(document.documentElement.clientWidth / KIOSK_TARGET_COL_PX)));
+                },
+
+                /* Grid lifecycle ----------------------------------------------------- */
+                async ensureKioskGridModule() {
+                    if (!this._kioskGridModule) {
+                        this._kioskGridModule = Promise.all([import('gridstack'), import('gridstack/dist/gridstack.min.css')]).then(([module]) => module.GridStack);
+                    }
+                    return this._kioskGridModule;
+                },
+
+                /** Builds the grid host inside main and moves every visible tile into it. */
+                async buildKioskGrid() {
+                    const main = document.getElementById('main-content');
+                    if (!main || this._kioskGrid || this._kioskGridBuilding) return;
+                    this._kioskGridBuilding = true;
+                    const GridStack = await this.ensureKioskGridModule();
+                    if (!this.isDashboardLayout || this._kioskGrid) { this._kioskGridBuilding = false; return; }
+
+                    const stored = this.resolveKioskGrid();
+                    this._kioskStoredItems = stored.items;
+                    this.kioskGridCols = stored.cols || this.kioskDefaultCols();
+                    this.kioskGridStored = stored.personal;
+                    this.kioskGridLocked = stored.cols > 0;
+
+                    const host = document.createElement('div');
+                    host.id = 'kiosk-grid';
+                    host.className = 'grid-stack kiosk-grid';
+                    main.appendChild(host);
+                    this._kioskGridHost = host;
+
+                    const gap = parseFloat(getComputedStyle(main).getPropertyValue('--wn-gap')) || 12;
+                    this._kioskGrid = GridStack.init({
+                        column: this.kioskGridCols,
+                        cellHeight: KIOSK_CELL_HEIGHT,
+                        margin: Math.round(gap / 2),
+                        float: false,
+                        animate: false,
+                        disableDrag: true,
+                        disableResize: true,
+                        resizable: { handles: 'se' },
+                        alwaysShowResizeHandle: true, // handles visible whenever resizing is enabled (arrange mode)
+                        minRow: 1,
+                    }, host);
+                    this._kioskGrid.on('dragstart resizestart', () => { this._kioskGesture = true; });
+                    this._kioskGrid.on('change', () => { if (this.kioskArrange && !this._kioskGesture) this.persistKioskGrid(); });
+                    this._kioskGrid.on('resizestop dragstop', (event, el) => {
+                        this._kioskGesture = false;
+                        if (el) el.dataset.kioskAuto = 'false';
+                        this.persistKioskGrid();
+                    });
+                    this._kioskGridBuilding = false;
+                    this._kioskColsSearchDue = !this.kioskGridLocked;
+                    this.syncKioskGrid();
+                    if (this.kioskArrange) this.applyKioskArrangeMode(true);
+                    this.scheduleKioskFit(0);
+                },
+
+                /** Visible tiles not yet in the grid get wrapped and added; tiles that vanished or hid are let go. */
+                syncKioskGrid() {
+                    const main = document.getElementById('main-content');
+                    const grid = this._kioskGrid;
+                    if (!main || !grid) return;
+                    const visible = (el) => getComputedStyle(el).display !== 'none';
+                    // Drop wrappers whose tile is gone or hidden (Alpine removed it, or the picker hid it).
+                    Array.from(this._kioskGridHost.querySelectorAll(':scope > .grid-stack-item')).forEach((wrapper) => {
+                        const tile = wrapper.querySelector(':scope > .grid-stack-item-content > .sortable-widget');
+                        const id = wrapper.dataset.kioskId;
+                        const gone = !tile || !visible(tile) || this.kioskHidden.includes(id);
+                        if (!gone) return;
+                        if (tile) this.restoreKioskTile(tile);
+                        grid.removeWidget(wrapper, true, false);
+                    });
+                    // Wrap and add newcomers.
+                    const wrapped = new Set(Array.from(this._kioskGridHost.querySelectorAll(':scope > .grid-stack-item')).map((el) => el.dataset.kioskId));
+                    grid.batchUpdate();
+                    main.querySelectorAll('.sortable-widget[data-widget]:not(.ssr-fallback-block)').forEach((tile) => {
+                        const id = tile.dataset.widget;
+                        if (!id || wrapped.has(id) || tile.closest('.grid-stack-item') || !visible(tile) || this.kioskHidden.includes(id)) return;
+                        wrapped.add(id);
+                        tile._kioskOrigin = tile._kioskOrigin || tile.parentElement;
+                        const wrapper = document.createElement('div');
+                        wrapper.className = 'grid-stack-item';
+                        wrapper.dataset.kioskId = id;
+                        const content = document.createElement('div');
+                        content.className = 'grid-stack-item-content';
+                        wrapper.appendChild(content);
+                        const saved = this._kioskStoredItems[id];
+                        const w = Math.min(this.kioskGridCols, saved ? saved.w : (KIOSK_WIDE_TILES.includes(id) ? 2 : 1));
+                        wrapper.setAttribute('gs-w', String(w));
+                        wrapper.setAttribute('gs-h', String(saved ? saved.h : 4));
+                        if (saved) {
+                            wrapper.setAttribute('gs-x', String(Math.min(saved.x, this.kioskGridCols - w)));
+                            wrapper.setAttribute('gs-y', String(saved.y));
+                            wrapper.dataset.kioskAuto = saved.auto ? 'true' : 'false';
+                        } else {
+                            wrapper.setAttribute('gs-auto-position', 'true');
+                            wrapper.dataset.kioskAuto = 'true';
+                        }
+                        content.appendChild(tile);
+                        this._kioskGridHost.appendChild(wrapper);
+                        grid.makeWidget(wrapper);
+                    });
+                    grid.batchUpdate(false);
+                    this.refreshKioskTiles();
+                    this.scheduleKioskFit(0);
+                },
+
+                /** Puts a tile back where the page rendered it (the admin's containers). */
+                restoreKioskTile(tile) {
+                    tile.style.zoom = '';
+                    tile.style.minHeight = '';
+                    const origin = tile._kioskOrigin && tile._kioskOrigin.isConnected ? tile._kioskOrigin : document.getElementById('sortable-widgets');
+                    if (origin) origin.appendChild(tile);
+                },
+
+                destroyKioskGrid() {
+                    const grid = this._kioskGrid;
+                    if (!grid) return;
+                    Array.from(this._kioskGridHost.querySelectorAll('.grid-stack-item-content > .sortable-widget')).forEach((tile) => this.restoreKioskTile(tile));
+                    grid.destroy(true);
+                    this._kioskGrid = null;
+                    this._kioskGridHost = null;
+                    this.applyWidgetOrder();
+                },
+
+                /** Auto-sized tiles follow their content: measure it and set the row span. */
+                syncKioskAutoHeights() {
+                    const grid = this._kioskGrid;
+                    // A tile being dragged or resized reports almost no height. Writing that back folds it.
+                    if (!grid || this.kioskArrange || this._kioskGesture) return;
+                    const items = Array.from(this._kioskGridHost.querySelectorAll(':scope > .grid-stack-item'));
+                    if (!items.length) return;
+                    const cellHeight = grid.getCellHeight(true);
+                    const overhead = Math.max(0, items[0].offsetHeight - items[0].firstElementChild.offsetHeight);
+                    const autoItems = items.filter((el) => el.dataset.kioskAuto !== 'false');
+                    const tiles = autoItems.map((el) => el.querySelector('.grid-stack-item-content > .sortable-widget'));
+                    tiles.forEach((tile) => { if (tile) tile.style.minHeight = '0px'; });
+                    const heights = tiles.map((tile) => (tile ? tile.offsetHeight : 0));
+                    tiles.forEach((tile) => { if (tile) tile.style.minHeight = ''; });
+                    grid.batchUpdate();
+                    autoItems.forEach((el, index) => {
+                        const measured = heights[index];
+                        const previous = Number(el.getAttribute('gs-h')) || 1;
+                        if (measured < 8 && previous > 1) return;
+                        const h = Math.max(1, Math.ceil((measured + overhead) / cellHeight));
+                        if (previous !== h) grid.update(el, { h });
+                    });
+                    grid.batchUpdate(false);
+                },
+
+                /* Arrange mode: drag and resize at natural size; the zoom returns on exit. */
+                toggleKioskArrange() {
+                    if (this.kioskArrange) this.leaveKioskArrange();
+                    else this.enterKioskArrange();
+                },
+
+                enterKioskArrange() {
+                    if (!this.isDashboardLayout || this.kioskArrange) return;
+                    // Visitors stay locked when the station turns rearranging off. The admin can still prepare the station layout.
+                    if (!this.kioskVisitorArrange && !this.kioskAdmin) return;
+                    this.kioskArrange = true;
+                    // Gridstack's pointer math assumes scale 1. The fitted zoom stays on the CSS variable until a fit clears it.
+                    document.documentElement.style.setProperty('--kiosk-zoom', '1');
+                    const main = document.getElementById('main-content');
+                    if (main) {
+                        main.style.zoom = '';
+                        main.style.transform = '';
+                        main.style.width = '';
+                    }
+                    this.applyKioskArrangeMode(true);
+                    this.scheduleKioskFit(0);
+                },
+
+                leaveKioskArrange() {
+                    if (!this.kioskArrange) return;
+                    this.kioskArrange = false;
+                    this.applyKioskArrangeMode(false);
+                    if (this.isDashboardLayout) this.scheduleKioskFit(0);
+                },
+
+                applyKioskArrangeMode(on) {
+                    const main = document.getElementById('main-content');
+                    document.documentElement.toggleAttribute('data-kiosk-arrange', on);
+                    if (this._kioskGrid) {
+                        if (on) this._kioskGrid.enable();
+                        else this._kioskGrid.disable();
+                    }
+                    if (!main) return;
+                    if (on && !this._kioskArrangeClick) {
+                        // While arranging, a click inside a tile must not open its page or flip it.
+                        this._kioskArrangeClick = (event) => {
+                            if (event.target.closest('.grid-stack-item')) { event.preventDefault(); event.stopPropagation(); }
+                        };
+                        main.addEventListener('click', this._kioskArrangeClick, true);
+                    } else if (!on && this._kioskArrangeClick) {
+                        main.removeEventListener('click', this._kioskArrangeClick, true);
+                        this._kioskArrangeClick = null;
+                    }
+                },
+
+                async saveKioskStationLayout() {
+                    const button = document.querySelector('[data-kiosk-station-save]');
+                    const url = button?.dataset.kioskStationSaveUrl;
+                    if (!this._kioskGrid || !url) return;
+                    const items = {};
+                    this._kioskGrid.engine.nodes.forEach((node) => {
+                        const id = node.el?.dataset.kioskId;
+                        if (!id) return;
+                        items[id] = { x: node.x, y: node.y, w: node.w, h: node.h, auto: node.el.dataset.kioskAuto !== 'false' };
+                    });
+                    this.kioskStationSave = 'saving';
+                    try {
+                        const token = document.querySelector('meta[name="csrf-token"]')?.content || '';
+                        const response = await fetch(url, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': token },
+                            body: JSON.stringify({ cols: this.kioskGridCols, items, hidden: this.kioskHidden }),
+                        });
+                        this.kioskStationSave = response.ok ? 'saved' : 'error';
+                    } catch {
+                        this.kioskStationSave = 'error';
+                    }
+                },
+
+                resetKioskGrid() {
+                    try { localStorage.removeItem(KIOSK_GRID_KEY); } catch { /* blocked storage */ }
+                    this.kioskGridStored = false;
+                    if (!this._kioskGrid) return;
+                    this.destroyKioskGrid();
+                    this.buildKioskGrid();
+                },
+
+                enterDashboardLayout() {
+                    if (this.editMode) this.toggleEditMode();
+                    this.isDashboardLayout = true;
+                    this.kioskControlsVisible = true;
+
+                    const main = document.getElementById('main-content');
+                    if (main && typeof ResizeObserver !== 'undefined') {
+                        // Only growth past the screen changes main's size (minHeight pins it otherwise).
+                        this._kioskResizeObserver = new ResizeObserver(() => {
+                            if (this._kioskFitting || this.kioskArrange || this._kioskGesture) return;
+                            if (Math.abs(Math.round(main.offsetHeight) - this._kioskFittedHeight) > 1) this.scheduleKioskFit(100);
+                        });
+                        this._kioskResizeObserver.observe(main);
+                    }
+                    if (main) {
+                        // Safety net: late-loading images, maps and charts can grow a tile after the last fit.
+                        this._kioskFallbackInterval = setInterval(() => {
+                            if (this._kioskFitting || this.kioskArrange) return;
+                            const grown = Math.round(main.offsetHeight) - this._kioskFittedHeight > 1;
+                            if (grown && main.getBoundingClientRect().bottom > window.innerHeight + 1) this.scheduleKioskFit(0);
+                        }, 2000);
+                    }
+
+                    this._kioskActivityListener = () => {
+                        this.kioskControlsVisible = true;
+                        clearTimeout(this._kioskIdleTimer);
+                        this._kioskIdleTimer = setTimeout(() => { this.kioskControlsVisible = false; }, KIOSK_CONTROLS_IDLE_MS);
+                    };
+                    ['pointermove', 'pointerdown', 'keydown', 'touchstart'].forEach((name) => {
+                        window.addEventListener(name, this._kioskActivityListener, { passive: true });
+                    });
+                    this._kioskActivityListener();
+
+                    this.requestWakeLock();
+                    this.$nextTick(() => { this.refreshKioskTiles(); this.buildKioskGrid(); });
+                    if (document.fonts && document.fonts.ready) {
+                        document.fonts.ready.then(() => { if (this.isDashboardLayout) this.scheduleKioskFit(0); });
+                    }
+                },
+
+                leaveDashboardLayout() {
+                    this.leaveKioskArrange();
+                    this.teardownKioskLayout();
+                    this.isDashboardLayout = false;
+                    this.kioskControlsVisible = true;
+                    this.destroyKioskGrid();
+                    const main = document.getElementById('main-content');
+                    if (main) {
+                        ['zoom', 'transform', 'transformOrigin', 'width', 'minHeight'].forEach((prop) => { main.style[prop] = ''; });
+                        main.style.removeProperty('--kiosk-media-max');
+                    }
+                    const root = document.documentElement;
+                    root.style.removeProperty('--kiosk-zoom');
+                    delete root.dataset.kioskCols;
+                    root.removeAttribute('data-kiosk-scroll');
+                    this._kioskScroll = false;
+                    this.$nextTick(() => this.invalidateRadarMapIfResized());
+                },
+
+                /** Leaflet only needs a nudge when its box changed; needless calls restart tile loads mid frame swap. */
+                invalidateRadarMapIfResized() {
+                    if (!this._radarMapInitialized || !this._radarMap) return;
+                    const box = document.getElementById('radar-map-widget');
+                    const size = box ? `${box.clientWidth}x${box.clientHeight}` : '';
+                    if (size === this._kioskRadarSize) return;
+                    this._kioskRadarSize = size;
+                    this._radarMap.invalidateSize({ animate: false });
+                },
+
+                /** Stops the kiosk observers and timers without touching layout state; cleanup() and leaveDashboardLayout() share it. */
+                teardownKioskLayout() {
+                    if (this._kioskResizeObserver) {
+                        this._kioskResizeObserver.disconnect();
+                        this._kioskResizeObserver = null;
+                    }
+                    if (this._kioskFallbackInterval) {
+                        clearInterval(this._kioskFallbackInterval);
+                        this._kioskFallbackInterval = null;
+                    }
+                    clearTimeout(this._kioskFitTimer);
+                    cancelAnimationFrame(this._kioskFitRaf);
+                    clearTimeout(this._kioskIdleTimer);
+                    if (this._kioskActivityListener) {
+                        ['pointermove', 'pointerdown', 'keydown', 'touchstart'].forEach((name) => {
+                            window.removeEventListener(name, this._kioskActivityListener);
+                        });
+                        this._kioskActivityListener = null;
+                    }
+                    this.releaseWakeLock();
+                },
+
+                scheduleKioskFit(delay = 0) {
+                    clearTimeout(this._kioskFitTimer);
+                    cancelAnimationFrame(this._kioskFitRaf);
+                    this._kioskFitTimer = setTimeout(() => {
+                        this._kioskFitRaf = requestAnimationFrame(() => this.fitKioskLayout());
+                    }, delay);
+                },
+
+                applyKioskScale(main, zoom, viewportWidth, supportsZoom) {
+                    if (supportsZoom) {
+                        main.style.transform = '';
+                        main.style.transformOrigin = '';
+                        main.style.width = '';
+                        main.style.zoom = zoom === 1 ? '' : String(zoom);
+                    } else {
+                        main.style.zoom = '';
+                        main.style.transform = zoom === 1 ? '' : `scale(${zoom})`;
+                        main.style.transformOrigin = 'top left';
+                        main.style.width = zoom === 1 ? '' : `${viewportWidth / zoom}px`;
+                    }
+                },
+
+                fitKioskLayout() {
+                    if (!this.isDashboardLayout || this._kioskGesture) return;
+                    const main = document.getElementById('main-content');
+                    const grid = this._kioskGrid;
+                    if (!main || !grid) return;
+                    const root = document.documentElement;
+                    const vw = root.clientWidth;
+                    const vh = window.innerHeight;
+                    if (!vw || !vh) return;
+                    const supportsZoom = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('zoom', '1');
+                    this._kioskFitting = true;
+                    root.dataset.kioskCols = String(this.kioskGridCols);
+                    grid.cellHeight(KIOSK_CELL_HEIGHT); // measure with the base row height, not a stretched one
+                    main.style.minHeight = '0px';
+
+                    const measure = (zoom, real) => {
+                        if (real) this.applyKioskScale(main, zoom, vw, supportsZoom);
+                        else main.style.width = `${vw / zoom}px`;
+                        // 16:9 media may take at most 42% of the screen height whatever their width. Layout px, hence / zoom.
+                        main.style.setProperty('--kiosk-media-max', `${Math.round(vh * 0.42 / zoom)}px`);
+                        this.syncKioskAutoHeights();
+                        return main.scrollHeight;
+                    };
+
+                    let zoom = 1;
+                    let fits = true;
+                    // Changing `zoom` restyles every tile, so the search emulates the width instead and only
+                    // the final passes use the real zoom. Lowering the zoom widens the layout, which grows
+                    // width-driven tiles, so it iterates until the grid fits.
+                    const settle = (cols, passes) => {
+                        let z = Math.min(KIOSK_MAX_ZOOM, vw / (cols * KIOSK_MIN_COL_LAYOUT_PX));
+                        let height = 0;
+                        for (let pass = 0; pass < passes; pass++) {
+                            height = measure(z, false);
+                            if (height * z <= vh) return { zoom: z, height, fits: true };
+                            z = Math.max(KIOSK_MIN_ZOOM, Math.floor(Math.min(z * 0.995, (vh / height) * 0.995) * 1000) / 1000);
+                            if (z === KIOSK_MIN_ZOOM) break;
+                        }
+                        height = measure(z, false);
+                        return { zoom: z, height, fits: height * z <= vh };
+                    };
+                    if (this.kioskArrange) {
+                        // Arranging happens at natural size so pointer maths stays exact; the page scrolls.
+                        root.style.setProperty('--kiosk-zoom', '1');
+                        measure(1, true);
+                        fits = main.scrollHeight <= vh;
+                    } else {
+                        if (!this.kioskGridStored && this._kioskColsSearchDue) {
+                            // Nobody arranged this device yet: try nearby column counts and keep the one that
+                            // allows the largest zoom. This runs once per load and on resize, never on a data
+                            // refresh, and every candidate uses the same gap-filling placement, so a refit can
+                            // never land on a sparser grid than the one shown first.
+                            this._kioskColsSearchDue = false;
+                            const layoutFor = (cols) => { grid.column(cols, 'list'); grid.compact('compact', true); };
+                            const base = this.kioskDefaultCols();
+                            const maxCols = Math.max(1, Math.min(KIOSK_MAX_COLS, Math.floor(vw / KIOSK_MIN_COL_LAYOUT_PX)));
+                            let best = null;
+                            for (let cols = Math.max(1, base - 1); cols <= Math.min(maxCols, base + 4); cols++) {
+                                if (best && best.fits && Math.min(KIOSK_MAX_ZOOM, vw / (cols * KIOSK_MIN_COL_LAYOUT_PX)) <= best.zoom) break;
+                                layoutFor(cols);
+                                const candidate = { cols, ...settle(cols, 3) };
+                                const better = !best || (candidate.fits && !best.fits) || (candidate.fits === best.fits && (candidate.fits ? candidate.zoom > best.zoom : candidate.height * candidate.zoom < best.height * best.zoom));
+                                if (better) best = candidate;
+                            }
+                            if (best) layoutFor(best.cols);
+                            this.kioskGridCols = best ? best.cols : grid.getColumn();
+                            root.dataset.kioskCols = String(this.kioskGridCols);
+                        }
+                        const emulated = settle(this.kioskGridCols, 6);
+                        zoom = emulated.zoom;
+                        let height = emulated.height;
+                        for (let pass = 0; pass < 3; pass++) {
+                            height = measure(zoom, true);
+                            fits = height * zoom <= vh;
+                            if (fits || zoom <= KIOSK_MIN_ZOOM) break;
+                            zoom = Math.max(KIOSK_MIN_ZOOM, Math.floor(Math.min(zoom * 0.995, (vh / height) * 0.99) * 1000) / 1000);
+                        }
+                        if (fits) {
+                            // Leftover height stretches the rows a little so the grid reaches the bottom edge.
+                            const content = main.scrollHeight;
+                            const gridHeight = this._kioskGridHost.offsetHeight;
+                            const leftover = vh / zoom - content;
+                            if (leftover > 1 && gridHeight > 0) {
+                                const factor = Math.min(1.3, (gridHeight + leftover) / gridHeight);
+                                grid.cellHeight(Math.floor(KIOSK_CELL_HEIGHT * factor));
+                            }
+                            main.style.minHeight = `${vh / zoom}px`;
+                        }
+                    }
+
+                    this._kioskScroll = !fits;
+                    root.toggleAttribute('data-kiosk-scroll', this._kioskScroll);
+                    root.style.setProperty('--kiosk-zoom', String(zoom));
+                    this._kioskFittedHeight = Math.round(main.offsetHeight);
+                    if (this._kioskScroll && !this.kioskArrange) {
+                        console.info(`Dashboard layout: the tiles do not fit this screen at a readable size, so the page scrolls (zoom ${zoom}). Hide or shrink some tiles to fit on one screen.`);
+                    }
+                    this.invalidateRadarMapIfResized();
+                    requestAnimationFrame(() => { this._kioskFitting = false; });
+                },
+
+                async requestWakeLock() {
+                    if (!this.isDashboardLayout || !('wakeLock' in navigator) || document.hidden || this._wakeLock) return;
+                    try {
+                        this._wakeLock = await navigator.wakeLock.request('screen');
+                        this._wakeLock.addEventListener('release', () => { this._wakeLock = null; });
+                    } catch {
+                        // Low battery, insecure context or policy: the screen may dim, nothing else to do.
+                    }
+                },
+
+                releaseWakeLock() {
+                    if (!this._wakeLock) return;
+                    const lock = this._wakeLock;
+                    this._wakeLock = null;
+                    lock.release().catch(() => {});
+                },
+
+                toggleKioskFullscreen() {
+                    const root = document.documentElement;
+                    try {
+                        if (document.fullscreenElement || document.webkitFullscreenElement) {
+                            (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+                        } else if (root.requestFullscreen) {
+                            root.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+                        } else if (root.webkitRequestFullscreen) {
+                            root.webkitRequestFullscreen();
+                        }
+                    } catch {
+                        // Fullscreen must be user-initiated and may be refused; the page works without it.
+                    }
+                },
+
                 cleanup() {
                     // Clear main intervals
                     if (this._intervals) {
@@ -1430,6 +2171,7 @@ function weatherDashboard() {
                         window.removeEventListener('offline', this._offlineListener);
                         this._offlineListener = null;
                     }
+                    this.teardownKioskLayout();
                     this.disconnectAdObserver();
                     this.disconnectLazyImageObserver();
                     this.cleanupRadarMap();
@@ -1677,15 +2419,19 @@ function weatherDashboard() {
                 },
 
                 async initializeRadarMap() {
-                    if (this._radarMapInitialized || !cfg.radarRainviewerApiEnabled) return;
+                    // The initialized flag is only set after Leaflet loads; the pending flag stops a second
+                    // call (another payload re-arming the observer) from creating the map twice meanwhile.
+                    if (this._radarMapInitialized || this._radarMapInitPending || !cfg.radarRainviewerApiEnabled) return;
 
                     const radarMapWidget = document.getElementById('radar-map-widget');
                     if (!radarMapWidget) return;
+                    this._radarMapInitPending = true;
 
                     let L;
                     try {
                         L = await this.loadLeafletAssets();
                     } catch (error) {
+                        this._radarMapInitPending = false;
                         console.error('Failed to initialize RainViewer map:', error);
                         return;
                     }
@@ -1693,6 +2439,7 @@ function weatherDashboard() {
                     const stationLat = Number(cfg.stationLat);
                     const stationLon = Number(cfg.stationLon);
                     if (!Number.isFinite(stationLat) || !Number.isFinite(stationLon)) {
+                        this._radarMapInitPending = false;
                         return;
                     }
 
@@ -1708,6 +2455,10 @@ function weatherDashboard() {
                         maxZoom: RADAR_MAX_ZOOM,
                         minZoom: 0,
                         zoomAnimation: false,
+                        // Under the kiosk zoom pointer deltas no longer match layout pixels; the +/- buttons still work.
+                        dragging: !this.isDashboardLayout,
+                        touchZoom: !this.isDashboardLayout,
+                        scrollWheelZoom: !this.isDashboardLayout,
                     });
 
                     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -1726,6 +2477,7 @@ function weatherDashboard() {
                     L.marker([stationLat, stationLon], { icon: stationIcon }).addTo(this._radarMap);
 
                     this._radarMapInitialized = true;
+                    this._radarMapInitPending = false;
                     this._radarFrames = [];
                     this._radarCurrentFrameIndex = 0;
                     this._radarHost = '';
@@ -2231,6 +2983,7 @@ function weatherDashboard() {
                     this._radarHost = '';
                     this._radarLastGenerated = null;
                     this._radarMapInitialized = false;
+                    this._radarMapInitPending = false;
                     this.radarFrameTimeLabel = '';
                     this.radarZoomLevel = null;
                 },
@@ -2245,6 +2998,10 @@ function weatherDashboard() {
                     this._visibilityListener = () => {
                         this.isPageVisible = !document.hidden;
                         console.log('Visibility changed. Page is now:', this.isPageVisible ? 'visible' : 'hidden');
+                        // The browser releases the screen wake lock when the page is hidden.
+                        if (this.isPageVisible && this.isDashboardLayout) {
+                            this.requestWakeLock();
+                        }
 
                         if (this.isPageVisible && this.pausedAt) {
                             const pausedDuration = Date.now() - this.pausedAt;
@@ -3230,6 +3987,9 @@ function weatherDashboard() {
 
                     this.refreshAdsConsentState();
                     this.scheduleLazyWidgetInitialization();
+                    if (this.isDashboardLayout) {
+                        this.$nextTick(() => { this.syncKioskGrid(); });
+                    }
                 },
 
                 async fetchData(options = {}) {
@@ -3458,6 +4218,11 @@ function weatherDashboard() {
 
                 // Edit Mode functionality
                 toggleEditMode() {
+                    // The dashboard is one free grid. Edit there means arrange that grid, then save it as the station default.
+                    if (this.isDashboardLayout) {
+                        this.toggleKioskArrange();
+                        return;
+                    }
                     this.editMode = !this.editMode;
 
                     if (this.editMode) {
@@ -3658,6 +4423,7 @@ function weatherDashboard() {
                 },
 
                 applyWidgetOrder() {
+                    if (this.isDashboardLayout) return; // tiles live in the kiosk grid; restored on leave
                     const findWidgetById = (widgetId) => {
                         const selector = `.sortable-widget:not(.ssr-fallback-block)[data-widget="${widgetId}"]`;
                         const candidates = Array.from(document.querySelectorAll(selector));
@@ -3693,6 +4459,7 @@ function weatherDashboard() {
                             }
                         });
                     }
+                    if (this.isDashboardLayout) this.scheduleKioskFit(0);
                 },
 
                 applyStatOrder() {
@@ -3707,6 +4474,7 @@ function weatherDashboard() {
                             container.appendChild(tile);
                         }
                     });
+                    if (this.isDashboardLayout) this.scheduleKioskFit(0);
                 },
 
                 /**
@@ -4031,7 +4799,7 @@ function weatherDashboard() {
 
 	                // Card tilt effect - subtle with inertia
 		                tiltCard(event) {
-		                    if (window.innerWidth < 640) return;
+		                    if (this.isDashboardLayout || window.innerWidth < 640) return;
 		                    if (document.body.classList.contains('effects-disabled') || document.body.classList.contains('fx-off')) return;
 		                    const card = event.currentTarget;
 		                    card.classList.add('tilting'); // Fast response while tilting
@@ -4050,7 +4818,7 @@ function weatherDashboard() {
                 },
 
 		                resetCard(event) {
-		                    if (window.innerWidth < 640) return;
+		                    if (this.isDashboardLayout || window.innerWidth < 640) return;
 		                    if (document.body.classList.contains('effects-disabled') || document.body.classList.contains('fx-off')) return;
 		                    const card = event.currentTarget;
 		                    card.classList.remove('tilting'); // Enable bounce transition

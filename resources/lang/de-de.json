@@ -3166,5 +3166,22 @@
     "No data coming in": "Es kommen keine Daten an",
     "Last reading :time": "Letzte Messung :time",
     "No readings yet": "Noch keine Messungen",
-    "Last error (:time):": "Letzter Fehler (:time):"
+    "Last error (:time):": "Letzter Fehler (:time):",
+    "Layout": "Layout",
+    "Compact": "Kompakt",
+    "Default layout": "Standardlayout",
+    "Fullscreen": "Vollbild",
+    "Public colour palette, colour mode, layout and visual effects": "Öffentliche Farbpalette, Farbmodus, Layout und visuelle Effekte",
+    "Compact uses smaller spacing and type on every public page. Visitors can pick Standard, Compact or Dashboard under Menu on the public site.": "Kompakt verwendet kleinere Abstände und Schrift auf jeder öffentlichen Seite. Besucher wählen Standard, Kompakt oder Dashboard über Menü auf der öffentlichen Seite.",
+    "Dashboard tiles": "Dashboard-Kacheln",
+    "Quick stats": "Kurzwerte",
+    "Tiles you untick are hidden on this device only. Fewer tiles means bigger tiles.": "Abgewählte Kacheln werden nur auf diesem Gerät ausgeblendet. Weniger Kacheln bedeutet größere Kacheln.",
+    "Current weather": "Aktuelles Wetter",
+    "Extra temperatures": "Zusätzliche Temperaturen",
+    "Arrange tiles": "Kacheln anordnen",
+    "Reset arrangement": "Anordnung zurücksetzen",
+    "Narrower": "Schmaler",
+    "Wider": "Breiter",
+    "Dashboard is a kiosk view for a TV or tablet. It hides the header, menus and footer and keeps the screen awake, so it is chosen per device and cannot be the station default. Open /?layout=dashboard on that device to start it. iPad Safari has no page fullscreen; use Add to Home Screen there.": "Dashboard ist eine Kiosk-Ansicht für einen Fernseher oder ein Tablet. Sie blendet Kopfzeile, Menüs und Fußzeile aus und hält den Bildschirm wach. Sie wird pro Gerät gewählt und kann kein Stationsstandard sein. Öffne /?layout=dashboard auf diesem Gerät, um sie zu starten. iPad Safari hat keinen Seiten-Vollbildmodus; nutze dort Zum Home-Bildschirm.",
+    "Drag a tile anywhere; other tiles move out of the way. Drag the corner handle to resize it.": "Ziehe eine Kachel wohin du willst; andere Kacheln weichen aus. Ziehe an der Ecke, um die Größe zu ändern."
 }
