@@ -362,7 +362,7 @@ class KnmiNowcastService
     private function normalizeUtcTime(string $time): string
     {
         try {
-            return Carbon::parse($time)->utc()->format('Y-m-d\TH:i:s\Z');
+            return Carbon::parse($time, 'UTC')->utc()->format('Y-m-d\TH:i:s\Z');
         } catch (\Throwable) {
             return $time;
         }

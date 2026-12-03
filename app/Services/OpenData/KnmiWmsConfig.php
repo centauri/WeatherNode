@@ -83,5 +83,6 @@ final class KnmiWmsConfig
         Cache::forget('knmi_wms_capabilities');
         Cache::forget('future_image_backoff_'.self::ANONYMOUS_HOST);
         Cache::forget('future_image_backoff_'.self::AUTHENTICATED_HOST);
+        Cache::forget('future_image_rate_'.self::ANONYMOUS_HOST);
     }
 }

@@ -105,6 +105,8 @@ XML;
 
     public function test_get_wms_url_normalizes_local_offset_timestamps_to_utc_z(): void
     {
+        date_default_timezone_set('Europe/Amsterdam');
+
         $service = new KnmiNowcastService;
         $url = $service->getWmsUrl('2026-12-03T12:30:00+01:00');
 
@@ -113,6 +115,11 @@ XML;
         $this->assertSame('2026-12-03T11:30:00Z', $query['TIME'] ?? null);
         $this->assertSame('radar_forecast', $query['DATASET'] ?? null);
         $this->assertSame('precipitationfc', $query['LAYERS'] ?? null);
+
+        // Zone-less timestamps must default to UTC rather than PHP's local timezone.
+        $zonelessUrl = $service->getWmsUrl('2026-12-03T11:30:00');
+        parse_str((string) parse_url($zonelessUrl, PHP_URL_QUERY), $zonelessQuery);
+        $this->assertSame('2026-12-03T11:30:00Z', $zonelessQuery['TIME'] ?? null);
     }
 
     public function test_getcapabilities_failure_is_not_cached_and_falls_back_to_utc_window(): void
@@ -222,9 +229,50 @@ XML;
         $this->assertSame($png, $okResponse->getContent());
         Storage::disk('local')->assertExists('radar-tiles/future/'.md5($okUrl).'.img');
 
+        // Clear the anonymous pacing slot before testing the next uncached URL.
+        Cache::forget('future_image_rate_'.KnmiWmsConfig::ANONYMOUS_HOST);
+
         $missingResponse = $this->get('/api/radar/future-image?url='.rawurlencode($missingUrl))->assertOk();
         $this->assertSame('image/png', $missingResponse->headers->get('Content-Type'));
         Storage::disk('local')->assertMissing('radar-tiles/future/'.md5($missingUrl).'.img');
+    }
+
+    public function test_anonymous_knmi_proxy_throttles_concurrent_misses_but_keeps_disk_hits_immediate(): void
+    {
+        $this->withoutMiddleware(ApiKeyMiddleware::class);
+
+        $png = base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+        );
+
+        $firstUrl = 'https://anonymous.api.dataplatform.knmi.nl/wms/adaguc-server?DATASET=radar_forecast&TIME=2026-12-03T11%3A30%3A00Z';
+        $secondUrl = 'https://anonymous.api.dataplatform.knmi.nl/wms/adaguc-server?DATASET=radar_forecast&TIME=2026-12-03T11%3A35%3A00Z';
+
+        Http::fake([
+            'anonymous.api.dataplatform.knmi.nl/*' => Http::response($png, 200, ['Content-Type' => 'image/png']),
+        ]);
+
+        // 1. First uncached miss hits KNMI and caches on disk.
+        $this->get('/api/radar/future-image?url='.rawurlencode($firstUrl))->assertOk();
+        $this->assertCount(1, Http::recorded());
+
+        // 2. Immediate repeat for the same URL is served from disk (200 OK, no upstream hit).
+        $this->get('/api/radar/future-image?url='.rawurlencode($firstUrl))
+            ->assertOk()
+            ->assertHeader('X-Cache', 'HIT');
+        $this->assertCount(1, Http::recorded());
+
+        // 3. Immediate miss for a second anonymous URL is deferred with retryable 503 (not 200 transparent pixel).
+        $deferred = $this->get('/api/radar/future-image?url='.rawurlencode($secondUrl))
+            ->assertStatus(503);
+        $this->assertNotNull($deferred->headers->get('Retry-After'));
+        $this->assertStringContainsString('no-store', (string) $deferred->headers->get('Cache-Control'));
+        $this->assertCount(1, Http::recorded());
+
+        // 4. Once the pacing window clears, retrying the deferred URL succeeds.
+        Cache::forget('future_image_rate_'.KnmiWmsConfig::ANONYMOUS_HOST);
+        $this->get('/api/radar/future-image?url='.rawurlencode($secondUrl))->assertOk();
+        $this->assertCount(2, Http::recorded());
     }
 
     public function test_future_image_proxy_backs_off_after_knmi_quota_403(): void
@@ -242,8 +290,16 @@ XML;
             ),
         ]);
 
-        $this->get('/api/radar/future-image?url='.rawurlencode($firstUrl))->assertOk();
-        $this->get('/api/radar/future-image?url='.rawurlencode($secondUrl))->assertOk();
+        $this->get('/api/radar/future-image?url='.rawurlencode($firstUrl))
+            ->assertStatus(503)
+            ->assertHeader('Retry-After', '60');
+
+        // Clear rate slot to specifically verify the 60s host backoff blocks upstream calls.
+        Cache::forget('future_image_rate_'.KnmiWmsConfig::ANONYMOUS_HOST);
+
+        $this->get('/api/radar/future-image?url='.rawurlencode($secondUrl))
+            ->assertStatus(503)
+            ->assertHeader('Retry-After', '60');
 
         // Only the first request hit KNMI; the second respected the 60s host backoff.
         $this->assertCount(1, Http::recorded());
