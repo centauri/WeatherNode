@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Services\Alerts\AlertAggregatorService;
+use App\Services\Alerts\AlertServiceFactory;
 use App\Services\Lightning\BoltekService;
 use App\Services\Weather\AerisService;
 use App\Services\Weather\WeatherLinkService;
@@ -44,7 +45,9 @@ class DataController extends Controller
             ] : null,
             'alerts' => $alerts,
             'source' => $source,
-            'region' => Setting::getValue('alerts.region_code', ''),
+            'region' => $source === 'dwd'
+                ? AlertServiceFactory::configuredRegionLabel()
+                : Setting::getValue('alerts.region_code', ''),
         ]);
     }
 

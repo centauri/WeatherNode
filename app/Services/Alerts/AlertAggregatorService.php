@@ -15,13 +15,20 @@ class AlertAggregatorService
     {
         $enabled = (bool) Setting::getValue('alerts.enabled', true);
 
-        // External official alerts (Meteoalarm, NWS, etc.)
+        // External official alerts (Meteoalarm, DWD, NWS, etc.)
         $external = [];
         if ($enabled) {
+            $configuredSource = (string) Setting::getValue('alerts.source', 'europe');
+            $defaultSource = $configuredSource === 'europe' ? 'meteoalarm' : $configuredSource;
+            $defaultLabel = AlertServiceFactory::sourceLabel($configuredSource);
+
             $raw      = Cache::get('weather_alerts', []);
-            $external = array_map(fn ($a) => array_merge($a, [
-                'source'       => 'meteoalarm',
-                'source_label' => 'Meteoalarm',
+            $external = array_map(fn ($a) => array_merge([
+                'source'       => $defaultSource,
+                'source_label' => $defaultLabel,
+            ], $a, [
+                'source'       => ! empty($a['source']) ? $a['source'] : $defaultSource,
+                'source_label' => ! empty($a['source_label']) ? $a['source_label'] : $defaultLabel,
             ]), is_array($raw) ? $raw : []);
         }
 

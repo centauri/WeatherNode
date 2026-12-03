@@ -4993,9 +4993,7 @@
                         <div class="text-sm text-ui-muted text-center py-2">
                             <p>✓ {{ __('No active alerts') }}</p>
                             @php
-                                $alertsRegionCode = \App\Models\Setting::getValue('alerts.region_code', '');
-                                $alertsRegionName = \App\Models\Setting::getValue('alerts.region_name', '');
-                                $alertsRegionLabel = $alertsRegionName !== '' ? $alertsRegionName : (config('meteoalarm_regions.regions')[$alertsRegionCode] ?? $alertsRegionCode);
+                                $alertsRegionLabel = \App\Services\Alerts\AlertServiceFactory::configuredRegionLabel();
                             @endphp
                             <p class="text-xs mt-1">{{ $alertsRegionLabel }}</p>
                         </div>
@@ -5057,9 +5055,7 @@
                     <div class="text-sm text-ui-muted text-center py-2">
                         <p>✓ {{ __('No active alerts') }}</p>
                         @php
-                            $alertsRegionCode = \App\Models\Setting::getValue('alerts.region_code', '');
-                            $alertsRegionName = \App\Models\Setting::getValue('alerts.region_name', '');
-                            $alertsRegionLabel = $alertsRegionName !== '' ? $alertsRegionName : (config('meteoalarm_regions.regions')[$alertsRegionCode] ?? $alertsRegionCode);
+                            $alertsRegionLabel = \App\Services\Alerts\AlertServiceFactory::configuredRegionLabel();
                         @endphp
                         <p class="text-xs mt-1">{{ $alertsRegionLabel }}</p>
                     </div>
