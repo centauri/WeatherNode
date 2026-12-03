@@ -11,6 +11,7 @@ use App\Services\AirQuality\WaqiService;
 use App\Services\Astronomy\SunMoonService;
 use App\Services\Aviation\MetarService;
 use App\Services\OpenData\KnmiNowcastService;
+use App\Services\OpenData\KnmiWmsConfig;
 use App\Services\OpenData\KnmiWmsService;
 use App\Services\Radar\RadarFutureFramesService;
 use App\Services\Dashboard\DashboardPayloadService;
@@ -1696,7 +1697,7 @@ class WeatherController extends Controller
                 'layers' => $layers,
                 'times' => $times,
                 'latest_time' => $latestTime,
-                'base_url' => 'https://anonymous.api.dataplatform.knmi.nl/wms/adaguc-server',
+                'base_url' => KnmiWmsConfig::baseUrl(),
                 'dataset' => 'msg_cpp_products',
             ],
             'station' => [
@@ -1738,12 +1739,15 @@ class WeatherController extends Controller
 
         $url = $wmsService->getWmsUrl($layer, $style, $time, null, $width, $height, $opacity);
         $legendUrl = $wmsService->getLegendUrl($layer, $style);
+        $proxiedUrl = '/api/radar/future-image?url='.rawurlencode($url);
+        $proxiedLegendUrl = '/api/radar/future-image?url='.rawurlencode($legendUrl);
 
         return response()->json([
             'success' => true,
             'data' => [
-                'url' => $url,
-                'legend_url' => $legendUrl,
+                'url' => $proxiedUrl,
+                'legend_url' => $proxiedLegendUrl,
+                'legend' => $proxiedLegendUrl,
                 'layer_info' => $availableLayers[$layer],
             ],
         ]);

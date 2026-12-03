@@ -242,6 +242,8 @@
                         />
                     </div>
 
+                    @include('admin.settings.partials.knmi-wms-api-key', ['inputId' => 'satellite_knmi_wms_api_key'])
+
                     @if($wmsEnabled)
                         <div class="pt-4 border-t border-gray-200 dark:border-gray-700 space-y-4">
                             <div>

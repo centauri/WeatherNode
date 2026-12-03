@@ -11,8 +11,6 @@ use Illuminate\Support\Facades\Log;
 
 class KnmiNowcastService
 {
-    private const WMS_BASE_URL = 'https://anonymous.api.dataplatform.knmi.nl/wms/adaguc-server';
-
     private const DATASET = 'radar_forecast';
 
     private const LAYER = 'precipitationfc';
@@ -86,7 +84,7 @@ class KnmiNowcastService
             $params['TIME'] = $this->normalizeUtcTime($time);
         }
 
-        return self::WMS_BASE_URL.'?'.http_build_query($params);
+        return KnmiWmsConfig::baseUrl().'?'.http_build_query($params);
     }
 
     /**
@@ -131,6 +129,15 @@ class KnmiNowcastService
             }
         }
 
+        $expectedBaseUrl = KnmiWmsConfig::baseUrl();
+        if (isset($metadata['urls']) && is_array($metadata['urls'])) {
+            foreach ($metadata['urls'] as $url) {
+                if (! is_string($url) || ! str_starts_with($url, $expectedBaseUrl)) {
+                    return false;
+                }
+            }
+        }
+
         return true;
     }
 
@@ -150,14 +157,20 @@ class KnmiNowcastService
         }
 
         try {
-            $url = self::WMS_BASE_URL.'?'.http_build_query([
+            $url = KnmiWmsConfig::baseUrl().'?'.http_build_query([
                 'DATASET' => self::DATASET,
                 'SERVICE' => 'WMS',
                 'VERSION' => '1.3.0',
                 'REQUEST' => 'GetCapabilities',
             ]);
 
-            $response = Http::timeout(10)->get($url);
+            $headers = KnmiWmsConfig::headersForUrl($url);
+            $http = Http::timeout(10);
+            if ($headers !== []) {
+                $http = $http->withHeaders($headers);
+            }
+
+            $response = $http->get($url);
 
             if (! $response->successful()) {
                 Log::warning('KNMI nowcast GetCapabilities returned non-200', [

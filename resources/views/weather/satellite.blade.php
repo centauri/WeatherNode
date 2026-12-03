@@ -853,26 +853,35 @@
 
                         // Add new image overlay
                         const bounds = [[50.75, 3.2], [53.7, 7.2]]; // Netherlands bounds
-                        
+                        const resolveUrl = (raw) => {
+                            if (!raw) return null;
+                            if (raw.startsWith('/api/') && window.Meteo && typeof window.Meteo.appendApiKey === 'function') {
+                                return window.Meteo.appendApiKey(raw);
+                            }
+                            return raw;
+                        };
+                        const imageUrl = resolveUrl(data.data.url);
+                        const legendUrl = resolveUrl(data.data.legend_url || data.data.legend);
+
                         // Create new image overlay with better error handling
                         const img = new Image();
                         img.onload = () => {
                             if (this.wmsLayer) {
                                 this.wmsMap.removeLayer(this.wmsLayer);
                             }
-                            this.wmsLayer = L.imageOverlay(data.data.url, bounds, {
+                            this.wmsLayer = L.imageOverlay(imageUrl, bounds, {
                                 opacity: this.opacity,
                                 attribution: 'KNMI'
                             }).addTo(this.wmsMap);
                         };
                         img.onerror = (e) => {
-                            console.error('Failed to load WMS image:', data.data.url);
+                            console.error('Failed to load WMS image:', imageUrl);
                             // Don't spam error messages - just log to console
                         };
-                        img.src = data.data.url;
+                        img.src = imageUrl;
 
                         // Update legend
-                        this.legendUrl = data.data.legend || null;
+                        this.legendUrl = legendUrl;
                         this.currentLayerInfo = this.availableLayers[this.currentLayer];
                     }
                 } catch (error) {

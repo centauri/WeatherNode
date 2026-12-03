@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\OpenData\KnmiWmsConfig;
 use App\Services\Radar\RainViewerService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -51,7 +52,8 @@ class TileProxyController extends Controller
      */
     private const FUTURE_IMAGE_ALLOWED_HOSTS = [
         'digital.weather.gov',
-        'anonymous.api.dataplatform.knmi.nl',
+        KnmiWmsConfig::ANONYMOUS_HOST,
+        KnmiWmsConfig::AUTHENTICATED_HOST,
     ];
     
     /**
@@ -164,8 +166,22 @@ class TileProxyController extends Controller
             return $this->transparentPixelResponse();
         }
 
+        $headers = KnmiWmsConfig::headersForUrl($rawUrl);
+        if ($host === KnmiWmsConfig::AUTHENTICATED_HOST && $headers === []) {
+            if ($hasCachedFile) {
+                return $this->tileResponse(Storage::disk('local')->get($filePath), true);
+            }
+
+            return $this->transparentPixelResponse();
+        }
+
         try {
-            $upstream = Http::timeout(12)->accept('image/*')->get($rawUrl);
+            $http = Http::timeout(12)->accept('image/*');
+            if ($headers !== []) {
+                $http = $http->withHeaders($headers);
+            }
+
+            $upstream = $http->get($rawUrl);
             $contentType = strtolower((string) $upstream->header('Content-Type', ''));
             if ($upstream->successful() && str_contains($contentType, 'image/')) {
                 $body = $upstream->body();

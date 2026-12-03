@@ -6,9 +6,12 @@ namespace Tests\Feature;
 
 use App\Http\Middleware\ApiKeyMiddleware;
 use App\Models\Setting;
+use App\Models\User;
 use App\Services\OpenData\KnmiNowcastService;
+use App\Services\OpenData\KnmiWmsConfig;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpClientRequest;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -244,5 +247,162 @@ XML;
 
         // Only the first request hit KNMI; the second respected the 60s host backoff.
         $this->assertCount(1, Http::recorded());
+    }
+
+    public function test_configured_knmi_wms_api_key_uses_authenticated_endpoint_with_raw_authorization_header(): void
+    {
+        $this->withoutMiddleware(ApiKeyMiddleware::class);
+        Carbon::setTestNow(Carbon::parse('2026-12-03 11:32:00', 'UTC'));
+
+        $apiKey = 'eyJtest-knmi-wms-secret-key';
+        KnmiWmsConfig::saveApiKey($apiKey);
+        Setting::setValue('radar.nowcast_enabled', true, 'boolean', 'radar');
+
+        $png = base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+        );
+
+        Http::fake([
+            'api.dataplatform.knmi.nl/*' => function (HttpClientRequest $request) use ($png) {
+                if (str_contains($request->url(), 'REQUEST=GetCapabilities')) {
+                    return Http::response(
+                        $this->capabilitiesXml('2026-11-26T11:35:00Z/2026-12-03T13:25:00Z/PT5M'),
+                        200,
+                        ['Content-Type' => 'text/xml']
+                    );
+                }
+
+                return Http::response($png, 200, ['Content-Type' => 'image/png']);
+            },
+        ]);
+
+        $nowcastResponse = $this->getJson('/api/weather/radar-nowcast')->assertOk();
+        $this->assertStringNotContainsString($apiKey, $nowcastResponse->getContent());
+
+        $times = $nowcastResponse->json('data.times');
+        $proxiedUrl = $nowcastResponse->json('data.urls.'.$times[0]);
+        $this->assertStringStartsWith('/api/radar/future-image?url=', $proxiedUrl);
+        $this->assertStringContainsString('api.dataplatform.knmi.nl', $proxiedUrl);
+        $this->assertStringNotContainsString('anonymous.api.dataplatform.knmi.nl', $proxiedUrl);
+
+        $imageResponse = $this->get($proxiedUrl)->assertOk();
+        $this->assertSame($png, $imageResponse->getContent());
+
+        // Both GetCapabilities and GetMap must send the raw key in Authorization (no "Bearer " prefix).
+        Http::assertSentCount(2);
+        Http::assertSent(fn (HttpClientRequest $request): bool => str_contains($request->url(), 'api.dataplatform.knmi.nl')
+            && $request->header('Authorization') === [$apiKey]);
+    }
+
+    public function test_proxy_does_not_call_authenticated_knmi_host_without_configured_key(): void
+    {
+        $this->withoutMiddleware(ApiKeyMiddleware::class);
+
+        $authUrl = 'https://api.dataplatform.knmi.nl/wms/adaguc-server?DATASET=radar_forecast&TIME=2026-12-03T11%3A30%3A00Z';
+
+        Http::fake();
+
+        $response = $this->get('/api/radar/future-image?url='.rawurlencode($authUrl))->assertOk();
+        $this->assertSame('image/png', $response->headers->get('Content-Type'));
+        Http::assertNothingSent();
+    }
+
+    public function test_satellite_wms_map_proxies_authenticated_knmi_urls_without_exposing_key(): void
+    {
+        $this->withoutMiddleware(ApiKeyMiddleware::class);
+
+        $apiKey = 'eyJsatellite-knmi-wms-key';
+        KnmiWmsConfig::saveApiKey($apiKey);
+        Setting::setValue('satellite.wms_enabled', true, 'boolean', 'satellite');
+
+        $response = $this->getJson('/api/weather/wms-map?layer=lwe_precipitation_rate')->assertOk();
+        $this->assertStringNotContainsString($apiKey, $response->getContent());
+
+        $url = (string) $response->json('data.url');
+        $legendUrl = (string) $response->json('data.legend_url');
+
+        $this->assertStringStartsWith('/api/radar/future-image?url=', $url);
+        $this->assertStringContainsString('api.dataplatform.knmi.nl', $url);
+        $this->assertStringStartsWith('/api/radar/future-image?url=', $legendUrl);
+        $this->assertStringContainsString('api.dataplatform.knmi.nl', $legendUrl);
+    }
+
+    public function test_admin_radar_settings_encrypts_preserves_and_clears_knmi_wms_api_key(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+
+        // Seed anonymous cached metadata + backoff to verify key update clears them.
+        Cache::put('knmi_nowcast_metadata', [
+            'times' => ['2026-12-03T11:30:00Z'],
+            'urls' => [
+                '2026-12-03T11:30:00Z' => 'https://anonymous.api.dataplatform.knmi.nl/wms/adaguc-server?TIME=2026-12-03T11%3A30%3A00Z',
+            ],
+        ], now()->addMinutes(30));
+        Cache::put('future_image_backoff_anonymous.api.dataplatform.knmi.nl', true, now()->addSeconds(60));
+
+        // 1. Save new key via admin radar settings.
+        $this->actingAs($admin)
+            ->post(route('admin.settings.update', 'radar'), [
+                'radar_nowcast_enabled' => '1',
+                'knmi_wms_api_key' => 'eyJadmin-saved-key',
+            ])
+            ->assertRedirect();
+
+        $row = Setting::find(KnmiWmsConfig::SETTING_KEY);
+        $this->assertNotNull($row);
+        $this->assertSame('encrypted', $row->type);
+        $this->assertNotSame('eyJadmin-saved-key', $row->value);
+        $this->assertSame('eyJadmin-saved-key', KnmiWmsConfig::apiKey());
+        $this->assertSame(KnmiWmsConfig::AUTHENTICATED_BASE_URL, KnmiWmsConfig::baseUrl());
+        $this->assertFalse(Cache::has('knmi_nowcast_metadata'));
+        $this->assertFalse(Cache::has('future_image_backoff_anonymous.api.dataplatform.knmi.nl'));
+
+        // 2. Submitting blank or masked key preserves the existing encrypted key.
+        $this->actingAs($admin)
+            ->post(route('admin.settings.update', 'radar'), [
+                'radar_nowcast_enabled' => '1',
+                'knmi_wms_api_key' => '',
+            ])
+            ->assertRedirect();
+        $this->assertSame('eyJadmin-saved-key', KnmiWmsConfig::apiKey());
+
+        $this->actingAs($admin)
+            ->post(route('admin.settings.update', 'radar'), [
+                'radar_nowcast_enabled' => '1',
+                'knmi_wms_api_key' => '********',
+            ])
+            ->assertRedirect();
+        $this->assertSame('eyJadmin-saved-key', KnmiWmsConfig::apiKey());
+
+        // 3. Clearing reverts to anonymous access.
+        $this->actingAs($admin)
+            ->post(route('admin.settings.update', 'radar'), [
+                'radar_nowcast_enabled' => '1',
+                'knmi_wms_api_key_clear' => '1',
+            ])
+            ->assertRedirect();
+        $this->assertNull(KnmiWmsConfig::apiKey());
+        $this->assertSame(KnmiWmsConfig::ANONYMOUS_BASE_URL, KnmiWmsConfig::baseUrl());
+    }
+
+    public function test_admin_radar_and_satellite_pages_render_knmi_key_field_without_exposing_saved_secret(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+        $secret = 'eyJsuper-secret-knmi-wms-key';
+        KnmiWmsConfig::saveApiKey($secret);
+
+        $radarPage = $this->actingAs($admin)
+            ->get(route('admin.settings.group', 'radar'))
+            ->assertOk();
+        $radarPage->assertSee('name="knmi_wms_api_key"', false);
+        $radarPage->assertSee('name="knmi_wms_api_key_clear"', false);
+        $radarPage->assertDontSee($secret);
+
+        $satellitePage = $this->actingAs($admin)
+            ->get(route('admin.settings.group', 'satellite'))
+            ->assertOk();
+        $satellitePage->assertSee('name="knmi_wms_api_key"', false);
+        $satellitePage->assertSee('name="knmi_wms_api_key_clear"', false);
+        $satellitePage->assertDontSee($secret);
     }
 }

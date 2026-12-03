@@ -9,7 +9,6 @@ use Carbon\Carbon;
 
 class KnmiWmsService
 {
-    private const WMS_BASE_URL = 'https://anonymous.api.dataplatform.knmi.nl/wms/adaguc-server';
     private const DATASET = 'msg_cpp_products';
     private const CACHE_TTL = 3600; // 1 hour (GetCapabilities doesn't change often)
 
@@ -128,7 +127,7 @@ class KnmiWmsService
         
         // Don't add TIME or STYLES parameters - use KNMI defaults
 
-        return self::WMS_BASE_URL . '?' . http_build_query($params);
+        return KnmiWmsConfig::baseUrl().'?'.http_build_query($params);
     }
 
     /**
@@ -146,7 +145,7 @@ class KnmiWmsService
             'FORMAT' => 'image/png',
         ];
 
-        return self::WMS_BASE_URL . '?' . http_build_query($params);
+        return KnmiWmsConfig::baseUrl().'?'.http_build_query($params);
     }
 
     /**
@@ -200,8 +199,14 @@ class KnmiWmsService
                     'DATASET' => self::DATASET,
                 ];
 
-                $url = self::WMS_BASE_URL . '?' . http_build_query($params);
-                $response = Http::timeout(30)->get($url);
+                $url = KnmiWmsConfig::baseUrl().'?'.http_build_query($params);
+                $headers = KnmiWmsConfig::headersForUrl($url);
+                $http = Http::timeout(30);
+                if ($headers !== []) {
+                    $http = $http->withHeaders($headers);
+                }
+
+                $response = $http->get($url);
 
                 if ($response->successful()) {
                     // Parse XML response

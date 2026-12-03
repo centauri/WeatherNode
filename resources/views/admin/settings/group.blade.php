@@ -279,6 +279,8 @@
                                 </div>
                             </div>
                         @endif
+
+                        @include('admin.settings.partials.knmi-wms-api-key', ['inputId' => 'radar_knmi_wms_api_key'])
                     </div>
                 </div>
             </div>
