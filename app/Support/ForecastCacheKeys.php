@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support;
 
 use App\Models\Setting;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Where each forecast source keeps its cached payload.
@@ -39,6 +40,7 @@ class ForecastCacheKeys
             'fct_tempest_block.php' => 'tempest_forecast_'.self::orZero(Setting::getValue('weatherflow.station_id', '')),
             'fct_aemet_block.php' => 'aemet_forecast_'.Setting::getValue('aemet.municipio', ''),
             'fct_dwd_block.php' => 'dwd_forecast_'.self::dwdStation(),
+            'fct_knmi_block.php' => "knmi_forecast_{$latitude}_{$longitude}",
             default => self::generic($latitude, $longitude),
         };
     }
@@ -56,7 +58,7 @@ class ForecastCacheKeys
             return $configured;
         }
 
-        return (string) \Illuminate\Support\Facades\Cache::get(
+        return (string) Cache::get(
             'dwd_nearest_station_'.round(Setting::latitude(), 3).'_'.round(Setting::longitude(), 3),
             ''
         );

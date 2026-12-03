@@ -300,6 +300,7 @@ class WeatherController extends Controller
             'fct_tempest_block.php' => 'WeatherFlow Tempest',
             'fct_aemet_block.php' => 'AEMET (Agencia Estatal de Meteorología)',
             'fct_dwd_block.php' => 'DWD (Deutscher Wetterdienst)',
+            'fct_knmi_block.php' => 'KNMI HARMONIE via Open-Meteo',
         ];
         $sourceName = $sourceNames[$source] ?? 'Yr.no (Norwegian Meteorological Institute)';
 
