@@ -145,12 +145,23 @@ class TileProxyController extends Controller
         // rejected or silently truncated on MySQL. Kept under radar-tiles/ so
         // the existing hourly cleanup prunes these too.
         $filePath = 'radar-tiles/future/' . md5($rawUrl) . '.img';
+        $hasCachedFile = Storage::disk('local')->exists($filePath);
 
-        if (Storage::disk('local')->exists($filePath)) {
+        if ($hasCachedFile) {
             $age = now()->timestamp - Storage::disk('local')->lastModified($filePath);
             if ($age < self::FUTURE_IMAGE_CACHE_TTL) {
                 return $this->tileResponse(Storage::disk('local')->get($filePath), true);
             }
+        }
+
+        $host = strtolower((string) parse_url($rawUrl, PHP_URL_HOST));
+        $backoffKey = 'future_image_backoff_' . $host;
+        if ($host !== '' && Cache::has($backoffKey)) {
+            if ($hasCachedFile) {
+                return $this->tileResponse(Storage::disk('local')->get($filePath), true);
+            }
+
+            return $this->transparentPixelResponse();
         }
 
         try {
@@ -164,6 +175,10 @@ class TileProxyController extends Controller
                 }
             }
 
+            if ($host !== '' && in_array($upstream->status(), [403, 429], true)) {
+                Cache::put($backoffKey, true, now()->addSeconds(60));
+            }
+
             Log::warning('Future radar image proxy upstream failed', [
                 'url' => $rawUrl,
                 'status' => $upstream->status(),
@@ -174,6 +189,10 @@ class TileProxyController extends Controller
                 'url' => $rawUrl,
                 'error' => $e->getMessage(),
             ]);
+        }
+
+        if ($hasCachedFile) {
+            return $this->tileResponse(Storage::disk('local')->get($filePath), true);
         }
 
         return $this->transparentPixelResponse();

@@ -1545,48 +1545,51 @@ function precipForecast() {
                 this.preloadNextImage();
             },
             
+            resolveNowcastUrl(rawUrl) {
+                if (!rawUrl || typeof rawUrl !== 'string') return '';
+                const isAbsolute = /^https?:\/\//i.test(rawUrl);
+                if (!isAbsolute && typeof window.Meteo?.appendApiKey === 'function') {
+                    return window.Meteo.appendApiKey(rawUrl);
+                }
+                return rawUrl;
+            },
+
             preloadNextImage() {
                 if (this.preloadQueue.length === 0) {
                     this.isPreloading = false;
-                    console.log('All nowcast images preloaded');
                     return;
                 }
                 
                 this.isPreloading = true;
                 const time = this.preloadQueue.shift();
-                const url = this.urls[time];
+                const rawUrl = this.urls[time];
                 
-                if (!url || this.imageCache[time]) {
+                if (!rawUrl || this.imageCache[time]) {
                     // Already cached or no URL, move to next
-                    setTimeout(() => this.preloadNextImage(), 100);
+                    setTimeout(() => this.preloadNextImage(), 50);
                     return;
                 }
-                
-                console.log('Preloading nowcast image:', time);
+
+                const url = this.resolveNowcastUrl(rawUrl);
+                const isExternal = /^https?:\/\//i.test(rawUrl);
+                const nextDelayMs = isExternal ? 1100 : 400;
                 
                 const img = new Image();
-                img.crossOrigin = 'anonymous';
+                if (!isExternal || rawUrl.startsWith(window.location.origin)) {
+                    img.crossOrigin = 'anonymous';
+                }
                 img.onload = () => {
-                    // Convert to blob URL to avoid re-fetching
-                    const canvas = document.createElement('canvas');
-                    canvas.width = img.width;
-                    canvas.height = img.height;
-                    const ctx = canvas.getContext('2d');
-                    ctx.drawImage(img, 0, 0);
-                    
-                    canvas.toBlob((blob) => {
-                        if (blob) {
-                            this.imageCache[time] = URL.createObjectURL(blob);
-                            console.log('Cached nowcast image:', time);
-                        }
-                        // Wait 1.1 seconds before next request (KNMI rate limit: 1 req/sec)
-                        setTimeout(() => this.preloadNextImage(), 1100);
-                    }, 'image/png');
+                    this.imageCache[time] = url;
+                    // If this is the currently selected step (e.g. frame 0 on initial load),
+                    // paint it immediately instead of waiting for playback or scrubbing.
+                    if (this.times[this.currentStep] === time) {
+                        this.showFrame(this.currentStep);
+                    }
+                    setTimeout(() => this.preloadNextImage(), nextDelayMs);
                 };
                 img.onerror = (e) => {
-                    console.error('Failed to preload nowcast image:', time, url, e);
-                    // Continue preloading despite error
-                    setTimeout(() => this.preloadNextImage(), 1100);
+                    console.warn('Failed to preload nowcast image:', time, e);
+                    setTimeout(() => this.preloadNextImage(), nextDelayMs);
                 };
                 img.src = url;
             },
@@ -1704,28 +1707,30 @@ function precipForecast() {
 
                 const index = Math.max(0, Math.min(step, this.totalSteps - 1));
                 const time = this.times[index];
-                const url = this.urls[time];
+                const rawUrl = this.urls[time];
 
-                if (!url) return;
+                if (!rawUrl) return;
 
-                // Remove existing layer
-                if (this.nowcastLayer) {
-                    this.nowcastMap.removeLayer(this.nowcastLayer);
-                }
-
-                // Check if image is already cached (blob URL)
+                this.currentStep = index;
                 const cachedUrl = this.imageCache[time];
                 if (cachedUrl) {
-                    // Use cached blob URL - no HTTP request!
-                    this.nowcastLayer = L.imageOverlay(cachedUrl, this.nowcastDataBounds, {
+                    const nextLayer = L.imageOverlay(cachedUrl, this.nowcastDataBounds, {
                         opacity: 0.7,
                         attribution: 'KNMI'
                     }).addTo(this.nowcastMap);
-                    this.currentStep = index;
+
+                    if (this.nowcastLayer) {
+                        this.nowcastMap.removeLayer(this.nowcastLayer);
+                    }
+                    this.nowcastLayer = nextLayer;
+                } else if (!this.preloadQueue.includes(time)) {
+                    this.preloadQueue.unshift(time);
+                    if (!this.isPreloading) {
+                        this.preloadNextImage();
+                    }
                 } else {
-                    // Image not yet loaded, skip this frame
-                    console.log('Frame not yet loaded:', time);
-                    this.currentStep = index;
+                    // Move the requested frame to the front of the preload queue.
+                    this.preloadQueue = [time, ...this.preloadQueue.filter((t) => t !== time)];
                 }
             },
 

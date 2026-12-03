@@ -174,14 +174,14 @@ class RadarFutureFramesService
         }
 
         $metadata = Cache::get('knmi_nowcast_metadata');
-        if (!$metadata) {
+        if (!$this->knmiNowcastService->isValidMetadata($metadata)) {
             $metadata = $this->knmiNowcastService->getNowcastMetadata();
-            if (!empty($metadata['times'])) {
+            if ($this->knmiNowcastService->isValidMetadata($metadata)) {
                 Cache::put('knmi_nowcast_metadata', $metadata, now()->addMinutes(30));
             }
         }
 
-        if (!$metadata || empty($metadata['times']) || !is_array($metadata['times'])) {
+        if (!$this->knmiNowcastService->isValidMetadata($metadata)) {
             return [
                 'success' => false,
                 'provider' => 'knmi',
@@ -210,6 +210,7 @@ class RadarFutureFramesService
                 'time' => $time,
                 'timestamp' => $this->parseTimestamp($time),
                 'url' => $url,
+                'requires_proxy' => true,
                 'bounds' => $bounds,
                 'attribution' => 'KNMI',
                 'opacity' => 0.7,

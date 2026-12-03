@@ -1486,24 +1486,36 @@ class WeatherController extends Controller
         }
 
         $metadata = Cache::get('knmi_nowcast_metadata');
-        if (!$metadata) {
-            // Self-heal on first run: metadata generation is local and does not call external APIs.
+        if (!$nowcastService->isValidMetadata($metadata)) {
             $metadata = $nowcastService->getNowcastMetadata();
-            if (!empty($metadata['times'])) {
+            if ($nowcastService->isValidMetadata($metadata)) {
                 Cache::put('knmi_nowcast_metadata', $metadata, now()->addMinutes(30));
             }
         }
-        if (!$metadata) {
+        if (!$nowcastService->isValidMetadata($metadata)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Radar nowcast data not available',
                 'data' => null,
             ]);
         }
-        
+
+        $clientMetadata = $metadata;
+        if (isset($metadata['urls']) && is_array($metadata['urls'])) {
+            $proxiedUrls = [];
+            foreach ($metadata['urls'] as $time => $url) {
+                if (is_string($url) && preg_match('#^https://#i', $url)) {
+                    $proxiedUrls[$time] = '/api/radar/future-image?url=' . rawurlencode($url);
+                } else {
+                    $proxiedUrls[$time] = $url;
+                }
+            }
+            $clientMetadata['urls'] = $proxiedUrls;
+        }
+
         return response()->json([
             'success' => true,
-            'data' => $metadata,
+            'data' => $clientMetadata,
             'station' => [
                 'latitude' => Setting::latitude(),
                 'longitude' => Setting::longitude(),
