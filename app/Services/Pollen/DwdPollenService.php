@@ -141,7 +141,7 @@ class DwdPollenService
     private function fetchFeed(): ?array
     {
         $cached = Cache::get(self::FEED_CACHE_KEY);
-        if (is_array($cached) && ! empty($cached['content'])) {
+        if (is_array($cached) && ! empty($cached['content']) && is_array($cached['content'])) {
             return $cached;
         }
 
