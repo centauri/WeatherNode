@@ -50,6 +50,9 @@
         </div>
         <div class="mt-4 pt-4 border-t border-ui-line/10 text-[10px] sm:text-xs text-ui-subtle">
             {{ __('Source') }}: <span x-text="forecastMeta?.forecast_source || ''"></span>
+            <template x-if="forecastMeta?.forecast_source_note">
+                <span> • <span x-text="forecastMeta.forecast_source_note"></span></span>
+            </template>
         </div>
     </div>
 
@@ -93,7 +96,7 @@
                     </div>
                     <!-- Source for raw data -->
                     <div class="mt-3 pt-3 border-t border-ui-line/5 text-xs text-ui-subtle">
-                        {{ __('Source') }}: <span x-text="forecastMeta?.forecast_source || ''"></span>
+                        {{ __('Source') }}: <span x-text="day.source || forecastMeta?.forecast_source || ''"></span>
                     </div>
                 </div>
                 
@@ -196,6 +199,9 @@
         </div>
         <div class="mt-4 pt-4 border-t border-ui-line/10 text-xs text-ui-subtle">
             {{ __('Source') }}: <span x-text="forecastMeta?.forecast_source || ''"></span>
+            <template x-if="forecastMeta?.forecast_source_note">
+                <span> • <span x-text="forecastMeta.forecast_source_note"></span></span>
+            </template>
         </div>
     </div>
 

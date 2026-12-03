@@ -16,6 +16,7 @@ use App\Services\OpenData\KnmiWmsService;
 use App\Services\Radar\RadarFutureFramesService;
 use App\Services\Dashboard\DashboardPayloadService;
 use App\Services\Forecast\ForecastServiceFactory;
+use App\Services\Forecast\KnmiHarmonieService;
 use App\Contracts\Nlg\Narrator;
 use App\Services\Nlg\ForecastNlgCacheService;
 use App\Support\StatTileRegistry;
@@ -301,8 +302,30 @@ class WeatherController extends Controller
             'fct_tempest_block.php' => 'WeatherFlow Tempest',
             'fct_aemet_block.php' => 'AEMET (Agencia Estatal de Meteorología)',
             'fct_dwd_block.php' => 'DWD (Deutscher Wetterdienst)',
+            'fct_knmi_block.php' => KnmiHarmonieService::SOURCE_LABEL,
         ];
         $sourceName = $sourceNames[$source] ?? 'Yr.no (Norwegian Meteorological Institute)';
+        $sourceNote = null;
+
+        if ($source === 'fct_knmi_block.php') {
+            $sourceNote = KnmiHarmonieService::sourceNote();
+            $stationTz = Setting::timezone();
+            $referenceTime = null;
+            if (is_array($forecastData) && ! empty($forecastData['updated_at']) && is_string($forecastData['updated_at'])) {
+                try {
+                    $referenceTime = Carbon::parse($forecastData['updated_at']);
+                } catch (\Throwable) {
+                    $referenceTime = null;
+                }
+            }
+
+            foreach ($daily as &$day) {
+                if (! empty($day['date']) && is_string($day['date'])) {
+                    $day['source'] = KnmiHarmonieService::sourceLabelForDate($day['date'], $referenceTime, $stationTz);
+                }
+            }
+            unset($day);
+        }
 
         return response()->json([
             'success' => true,
@@ -312,6 +335,7 @@ class WeatherController extends Controller
             ],
             'meta' => [
                 'forecast_source' => $sourceName,
+                'forecast_source_note' => $sourceNote,
                 'nlg' => [
                     'enabled' => true, // NLG is always enabled (deterministic)
                     'ai_enabled' => $nlgEnabled,

@@ -14,7 +14,7 @@ class ForecastServiceFactory
     public static function make(): ForecastServiceInterface
     {
         $source = Setting::getValue('forecast.default_source', 'fct_yrno_block.php');
-        
+
         // Map old PHP block file names to service classes
         $serviceMap = [
             'fct_yrno_block.php' => YrNoService::class,
@@ -25,6 +25,7 @@ class ForecastServiceFactory
             'fct_tempest_block.php' => TempestService::class,
             'fct_aemet_block.php' => AemetService::class,
             'fct_dwd_block.php' => DwdService::class,
+            'fct_knmi_block.php' => KnmiHarmonieService::class,
         ];
 
         $serviceClass = $serviceMap[$source] ?? YrNoService::class;
@@ -37,7 +38,7 @@ class ForecastServiceFactory
                 'service' => $serviceClass,
                 'error' => $e->getMessage(),
             ]);
-            
+
             // Fallback to Yr.no if service fails
             return app(YrNoService::class);
         }
