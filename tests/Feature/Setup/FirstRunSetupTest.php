@@ -37,13 +37,9 @@ class FirstRunSetupTest extends TestCase
     }
 
     /**
-     * Seen in a container. Every `docker exec php artisan ...` runs as root,
-     * and anything it reads through Setting::getValue leaves a root-owned file
-     * in the cache. The web process runs as www-data, so its Cache::forget on
-     * that key fails silently and it reads the stale value for an hour.
-     *
      * A stuck flag is either a wizard that will not go away or a notice that
-     * hides real work, so this one value is read from its row every time.
+     * hides real work. The row is read every time, including when something
+     * else has written it without clearing a cached copy.
      */
     public function test_the_state_comes_from_the_row_and_not_a_stale_cache(): void
     {

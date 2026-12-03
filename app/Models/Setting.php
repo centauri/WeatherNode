@@ -3,13 +3,17 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
+use WeakMap;
 
 class Setting extends Model
 {
     protected $primaryKey = 'key';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
 
     protected $fillable = [
@@ -22,15 +26,23 @@ class Setting extends Model
     ];
 
     /**
+     * Rows already loaded for the request that is rendering the page.
+     *
+     * Keyed by the request so the map dies with it. A static array would
+     * survive in a php-fpm worker and serve the previous request's values.
+     *
+     * @var WeakMap<Request, array<string, self|null>>|null
+     */
+    private static ?WeakMap $resolved = null;
+
+    /**
      * Get a setting value by key
      */
     public static function getValue(string $key, mixed $default = null): mixed
     {
-        $setting = Cache::remember("setting.{$key}", 3600, function () use ($key) {
-            return static::find($key);
-        });
+        $setting = static::findFresh($key);
 
-        if (!$setting) {
+        if (! $setting) {
             return $default;
         }
 
@@ -64,16 +76,74 @@ class Setting extends Model
             ['value' => $stringValue, 'type' => $type, 'group' => $group]
         );
 
-        Cache::forget("setting.{$key}");
+        static::forgetCached($key);
     }
 
     /**
      * Drop a cached value after a write that did not go through setValue(),
      * such as a firstOrCreate.
+     *
+     * Reads no longer use this cache. The forget stays so an entry written by
+     * an older version, which php-fpm may not be allowed to delete, does not
+     * sit in the file cache until the hour is up.
      */
     public static function forgetCached(string $key): void
     {
+        static::dropMemo($key);
         Cache::forget("setting.{$key}");
+    }
+
+    /**
+     * The row, not the file cache.
+     *
+     * This used to remember the row for an hour and forget it on write. In
+     * Docker that forget fails when root wrote the cache file and the web
+     * server is www-data: the failure is silent, and the admin keeps the old
+     * value until the hour is up. The saved row is the value.
+     */
+    private static function findFresh(string $key): ?self
+    {
+        $request = static::memoRequest();
+        if ($request === null) {
+            return static::find($key);
+        }
+
+        self::$resolved ??= new WeakMap;
+        $bag = self::$resolved[$request] ?? [];
+        if (! array_key_exists($key, $bag)) {
+            $bag[$key] = static::find($key);
+            self::$resolved[$request] = $bag;
+        }
+
+        return $bag[$key];
+    }
+
+    private static function memoRequest(): ?Request
+    {
+        if (app()->runningInConsole() || ! app()->bound('request')) {
+            return null;
+        }
+
+        $request = app('request');
+
+        return $request instanceof Request ? $request : null;
+    }
+
+    private static function dropMemo(string $key): void
+    {
+        if (self::$resolved === null) {
+            return;
+        }
+
+        $entries = [];
+        foreach (self::$resolved as $request => $bag) {
+            $entries[] = [$request, $bag];
+        }
+
+        foreach ($entries as [$request, $bag]) {
+            unset($bag[$key]);
+            self::$resolved[$request] = $bag;
+        }
     }
 
     /**
@@ -110,19 +180,20 @@ class Setting extends Model
         if (empty($value) || $value === '[]') {
             return [];
         }
-        
+
         $decoded = json_decode($value, true);
-        
+
         // If decoding failed or didn't return an array, return empty array
-        if (json_last_error() !== JSON_ERROR_NONE || !is_array($decoded)) {
+        if (json_last_error() !== JSON_ERROR_NONE || ! is_array($decoded)) {
             \Log::warning('Failed to decode JSON setting value', [
                 'key' => $this->key,
                 'value' => $value,
                 'error' => json_last_error_msg(),
             ]);
+
             return [];
         }
-        
+
         return $decoded;
     }
 
@@ -140,6 +211,7 @@ class Setting extends Model
                 'key' => $this->key,
                 'error' => $e->getMessage(),
             ]);
+
             return null;
         }
     }
@@ -152,7 +224,7 @@ class Setting extends Model
         if (empty($this->options)) {
             return [];
         }
-        
+
         $result = [];
         $pairs = explode(',', $this->options);
         foreach ($pairs as $pair) {
@@ -161,6 +233,7 @@ class Setting extends Model
                 $result[trim($parts[0])] = trim($parts[1]);
             }
         }
+
         return $result;
     }
 
@@ -207,9 +280,7 @@ class Setting extends Model
      */
     private static function coordinate(string $key, float $default): float
     {
-        $setting = Cache::remember("setting.{$key}", 3600, function () use ($key) {
-            return static::find($key);
-        });
+        $setting = static::findFresh($key);
 
         $raw = trim((string) ($setting->value ?? ''));
 

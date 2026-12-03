@@ -186,6 +186,13 @@ echo "[entrypoint] Preparing filesystem (database driver: ${DB_CONNECTION:-sqlit
 ensure_writable_paths
 configure_php_fpm_pool
 
+# public/ is root-owned image content, and a recreated container has a fresh
+# copy of it while the first-run marker lives on the storage volume. Artisan
+# runs as www-data (docker/php-as-www-data.sh), so it cannot create this link.
+if [ ! -L "$APP_DIR/public/storage" ] && [ ! -e "$APP_DIR/public/storage" ]; then
+    ln -s ../storage/app/public "$APP_DIR/public/storage"
+fi
+
 # APP_KEY encrypts saved API keys and passwords, so it has to stay the same
 # for the life of the install.
 #
@@ -254,8 +261,6 @@ fi
 if [ ! -f "$FIRST_RUN_MARKER" ]; then
     echo "[entrypoint] First container startup detected, running one-time bootstrap..."
 
-    php artisan storage:link || true
-
     if [ "${DOCKER_AUTO_SEED:-true}" = "true" ]; then
         php artisan db:seed --force --no-interaction
     fi
@@ -271,13 +276,12 @@ if [ ! -f "$FIRST_RUN_MARKER" ]; then
     touch "$FIRST_RUN_MARKER"
 fi
 
-# Re-check ownership after the artisan commands above.
+# Re-check ownership after the commands above.
 #
-# Those run as root, and anything they write under storage/ is created
-# root-owned, after the fixup at the top has already run. php-fpm then serves
-# as www-data and cannot write there. With the database cache store this went
-# unnoticed, because nothing created storage/framework/cache/data in the first
-# place; on a file-backed cache every page 500s with
+# php artisan runs as www-data, so it no longer leaves root-owned cache files
+# behind. This script still writes as root: the saved APP_KEY and the
+# first-run marker. Anything it leaves under storage/ has to belong to
+# www-data before php-fpm serves, or a file-backed cache 500s every page with
 # "file_put_contents(...): Failed to open stream: No such file or directory",
 # which reads as a missing path rather than a permissions problem.
 if [ "$(id -u)" -eq 0 ]; then

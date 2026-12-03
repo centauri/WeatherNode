@@ -86,6 +86,15 @@ COPY --from=frontend /app/public/build ./public/build
 # Composer install (no dev, no scripts that need DB)
 RUN composer install --no-dev --optimize-autoloader --no-scripts --no-interaction
 
+# `php artisan` as root writes the file cache as root. php-fpm serves as
+# www-data and then cannot delete those files, so a setting saved in the admin
+# keeps its old value for an hour. docker exec and the entrypoint both call
+# `php`, so this wrapper is what they hit. php-fpm is a separate binary and
+# still starts as root. Installed after composer, which calls the real php.
+RUN command -v setpriv >/dev/null \
+    && mv /usr/local/bin/php /usr/local/bin/php.real \
+    && install -m 0755 docker/php-as-www-data.sh /usr/local/bin/php
+
 RUN chmod +x /var/www/html/docker/entrypoint.sh
 
 # Keep a copy of the migrations somewhere no volume can be mounted over.
