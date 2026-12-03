@@ -2764,6 +2764,7 @@ function weatherDashboard() {
                         const provider = String(frame.provider || '').toLowerCase();
                         const labels = {
                             knmi: 'KNMI',
+                            dwd: 'DWD',
                             noaa: 'NOAA NWS NDFD',
                         };
 

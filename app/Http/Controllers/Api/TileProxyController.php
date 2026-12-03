@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Services\OpenData\KnmiWmsConfig;
+use App\Services\Radar\DwdFutureFramesService;
 use App\Services\Radar\RainViewerService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -59,6 +60,7 @@ class TileProxyController extends Controller
      */
     private const FUTURE_IMAGE_ALLOWED_HOSTS = [
         'digital.weather.gov',
+        DwdFutureFramesService::WMS_HOST,
         KnmiWmsConfig::ANONYMOUS_HOST,
         KnmiWmsConfig::AUTHENTICATED_HOST,
     ];

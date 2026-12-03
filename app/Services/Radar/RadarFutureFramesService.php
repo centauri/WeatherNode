@@ -20,10 +20,11 @@ class RadarFutureFramesService
      *
      * Add new providers here and implement a corresponding load*Frames() method.
      */
-    private const IMPLEMENTED_PROVIDER_KEYS = ['knmi', 'noaa'];
+    private const IMPLEMENTED_PROVIDER_KEYS = ['knmi', 'dwd', 'noaa'];
 
     public function __construct(
         private readonly KnmiNowcastService $knmiNowcastService,
+        private readonly DwdFutureFramesService $dwdFutureFramesService,
         private readonly NoaaFutureFramesService $noaaFutureFramesService
     ) {
     }
@@ -96,6 +97,11 @@ class RadarFutureFramesService
             return 'knmi';
         }
 
+        if ((bool) Setting::getValue('opendata.dwd.enabled', false)
+            && $this->dwdFutureFramesService->isStationInCoverage(Setting::latitude(), Setting::longitude())) {
+            return 'dwd';
+        }
+
         if ((bool) Setting::getValue('opendata.noaa.enabled', false)
             && $this->noaaFutureFramesService->isStationInCoverage(Setting::latitude(), Setting::longitude())) {
             return 'noaa';
@@ -130,18 +136,29 @@ class RadarFutureFramesService
         }
 
         $cacheKey = $this->futureFramesCacheKey($resolvedProvider);
-        return Cache::remember($cacheKey, now()->addMinutes(self::FUTURE_FRAMES_CACHE_TTL_MINUTES), function () use ($resolvedProvider) {
-            return match ($resolvedProvider) {
-                'knmi' => $this->loadKnmiFrames(),
-                'noaa' => $this->loadNoaaFrames(),
-                default => [
-                    'success' => false,
-                    'provider' => $resolvedProvider,
-                    'frames' => [],
-                    'message' => 'Unknown future frame provider',
-                ],
-            };
-        });
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached) && ($cached['success'] ?? false) === true && !empty($cached['frames'])) {
+            return $cached;
+        }
+
+        $result = match ($resolvedProvider) {
+            'knmi' => $this->loadKnmiFrames(),
+            'dwd' => $this->loadDwdFrames(),
+            'noaa' => $this->loadNoaaFrames(),
+            default => [
+                'success' => false,
+                'provider' => $resolvedProvider,
+                'frames' => [],
+                'message' => 'Unknown future frame provider',
+            ],
+        };
+
+        // Never cache failed or empty payloads so transient upstream errors recover immediately.
+        if (($result['success'] ?? false) === true && !empty($result['frames'])) {
+            Cache::put($cacheKey, $result, now()->addMinutes(self::FUTURE_FRAMES_CACHE_TTL_MINUTES));
+        }
+
+        return $result;
     }
 
     /**
@@ -149,10 +166,10 @@ class RadarFutureFramesService
      */
     private function futureFramesCacheKey(string $resolvedProvider): string
     {
-        if ($resolvedProvider === 'noaa') {
+        if ($resolvedProvider === 'noaa' || $resolvedProvider === 'dwd') {
             $lat = round(Setting::latitude(), 1);
             $lon = round(Setting::longitude(), 1);
-            return "radar_future_frames_noaa_{$lat}_{$lon}";
+            return "radar_future_frames_{$resolvedProvider}_{$lat}_{$lon}";
         }
         return "radar_future_frames_{$resolvedProvider}";
     }
@@ -223,6 +240,14 @@ class RadarFutureFramesService
             'frames' => $frames,
             'message' => null,
         ];
+    }
+
+    private function loadDwdFrames(): array
+    {
+        return $this->dwdFutureFramesService->getFutureFrames(
+            Setting::latitude(),
+            Setting::longitude()
+        );
     }
 
     private function loadNoaaFrames(): array
