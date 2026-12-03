@@ -876,6 +876,7 @@ class PollExternalData extends Command
             'fct_tempest_block.php' => 'WeatherFlow Tempest',
             'fct_aemet_block.php' => 'AEMET',
             'fct_dwd_block.php' => 'DWD',
+            'fct_knmi_block.php' => 'KNMI HARMONIE',
         ];
         return $names[$source] ?? 'forecast service';
     }

@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- New forecast source: KNMI HARMONIE via Open-Meteo, for stations in the KNMI Europe coverage area. No API key. The first ~60 hours are HARMONIE; later days are Open-Meteo's ECMWF IFS blend past that horizon (#77)
 - Fix a setting changed in the admin keeping its old value for up to an hour in Docker. `php artisan` in the container now runs as the web server's user, and settings are read from the database, so a cache file the web server cannot delete can no longer hide the saved value (#120)
 - Security fix: the Docker image now runs PHP 8.4.28 and Laravel 12.75.0. This closes the critical Laravel login bypass CVE-2026-114509, where a non-text API token could be accepted. If you install by hand, run `composer install` after updating
 - New Layout choice under Menu on the public site: Standard, Compact (smaller spacing and type on every page) or Dashboard. Dashboard is a kiosk view for a TV or tablet: it hides the header, menus and footer, packs and scales the tiles to fill one screen (scrolling only when they would get too small to read), keeps the screen awake and has a Fullscreen button. Each device can untick tiles under Menu → Dashboard tiles to show fewer, bigger tiles, and Arrange tiles turns the view into a free grid where tiles can be dragged anywhere and resized. Open `/?layout=dashboard` on the device to start it. The station owner can set Standard or Compact as the default under Settings → Appearance

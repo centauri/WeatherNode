@@ -16,6 +16,7 @@ use App\Services\Nlg\NlgProviderModelDiscovery;
 use App\Services\OpenData\OpenDataProviderRegistry;
 use App\Services\Radar\RadarFutureFramesService;
 use App\Services\Tide\TideServiceFactory;
+use App\Services\Forecast\KnmiHarmonieService;
 use App\Support\AviationScene;
 use App\Support\CustomTheme;
 use App\Support\MenuFeatureMap;
@@ -512,6 +513,19 @@ class SettingsController extends Controller
         } else {
             $settings = $settings->sortBy('key');
         }
+
+        if ($group === 'forecast') {
+            $settings = $settings->map(function (Setting $setting) {
+                if ($setting->key !== 'forecast.default_source') {
+                    return $setting;
+                }
+
+                $setting->options = $this->forecastSourceOptionsForStation((string) ($setting->options ?? ''), (string) $setting->value);
+
+                return $setting;
+            });
+        }
+
         $historySync = $group === 'history' ? $this->getHistorySyncStatus() : null;
         $wuSyncConfig = $group === 'history' ? $this->getWuSyncConfig() : null;
         $schedulerStatus = in_array($group, ['history', 'scheduler'], true) ? $this->getSchedulerStatus() : null;
@@ -746,6 +760,15 @@ class SettingsController extends Controller
             );
         }
 
+        if ($group === 'forecast'
+            && $request->input('forecast_default_source') === 'fct_knmi_block.php'
+            && Setting::getValue('forecast.default_source') !== 'fct_knmi_block.php'
+            && ! KnmiHarmonieService::coversStation()) {
+            throw ValidationException::withMessages([
+                'forecast_default_source' => __('KNMI HARMONIE is only available for stations inside the KNMI Europe coverage area.'),
+            ]);
+        }
+
         if ($group === 'radar') {
             // Checkboxes: an empty selection posts nothing at all, so this
             // cannot be folded into the generic loop, which only writes keys
@@ -909,6 +932,37 @@ class SettingsController extends Controller
                 'error' => $e->getMessage(),
             ]);
         }
+    }
+
+    /**
+     * KNMI HARMONIE only covers the KNMI Europe model domain. Hide it outside
+     * that area, unless the station already has it selected so the current
+     * value stays visible (and clearly marked) until they change it.
+     */
+    private function forecastSourceOptionsForStation(string $options, string $current): string
+    {
+        if (KnmiHarmonieService::coversStation()) {
+            return $options;
+        }
+
+        $pairs = [];
+        foreach (array_map('trim', explode(',', $options)) as $pair) {
+            if ($pair === '') {
+                continue;
+            }
+
+            if (str_starts_with($pair, 'fct_knmi_block.php:')) {
+                if ($current === 'fct_knmi_block.php') {
+                    $pairs[] = $pair.' (outside station coverage)';
+                }
+
+                continue;
+            }
+
+            $pairs[] = $pair;
+        }
+
+        return implode(',', $pairs);
     }
 
     /**
@@ -2485,6 +2539,7 @@ class SettingsController extends Controller
         $forecastMeta = [
             'fct_aemet_block.php' => ['name' => 'Forecast (AEMET)', 'group' => 'aemet', 'enabled' => !empty(Setting::getValue('aemet.api_key', ''))],
             'fct_dwd_block.php' => ['name' => 'Forecast (DWD)', 'group' => 'dwd', 'enabled' => (bool) Setting::getValue('opendata.dwd.enabled', false)],
+            'fct_knmi_block.php' => ['name' => 'Forecast (KNMI HARMONIE)', 'group' => 'forecast', 'enabled' => KnmiHarmonieService::coversStation()],
             'fct_yrno_block.php' => ['name' => 'Forecast (Yr.no)', 'group' => 'yrno', 'enabled' => true],
             'fct_darksky_block.php' => ['name' => 'Forecast (OpenWeatherMap)', 'group' => 'openweathermap', 'enabled' => !empty(Setting::getValue('openweathermap.api_key', ''))],
             'fct_wu_block.php' => ['name' => 'Forecast (Weather Underground)', 'group' => 'wunderground', 'enabled' => !empty(Setting::getValue('wunderground.api_key', ''))],
