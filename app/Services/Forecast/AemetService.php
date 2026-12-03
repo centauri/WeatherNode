@@ -29,6 +29,26 @@ class AemetService implements ForecastServiceInterface
         $this->municipio = trim((string) (Setting::getValue('aemet.municipio', '') ?? ''));
     }
 
+    /**
+     * Whether the station sits inside Spain (Iberian Peninsula, Balearic Islands,
+     * Ceuta & Melilla, or the Canary Islands).
+     */
+    public static function coversStation(?float $latitude = null, ?float $longitude = null): bool
+    {
+        $latitude ??= Setting::latitude();
+        $longitude ??= Setting::longitude();
+
+        // Mainland Spain, Balearic Islands, Ceuta and Melilla
+        $inIberiaOrBalearics = $latitude >= 35.1 && $latitude <= 44.0
+            && $longitude >= -9.5 && $longitude <= 4.6;
+
+        // Canary Islands
+        $inCanaryIslands = $latitude >= 27.5 && $latitude <= 29.6
+            && $longitude >= -18.3 && $longitude <= -13.2;
+
+        return $inIberiaOrBalearics || $inCanaryIslands;
+    }
+
     public function fetchForecast(): ?array
     {
         if ($this->apiKey === '' || $this->municipio === '') {

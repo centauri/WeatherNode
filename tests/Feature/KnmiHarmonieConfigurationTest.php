@@ -49,7 +49,7 @@ class KnmiHarmonieConfigurationTest extends TestCase
             ->assertOk()
             ->assertSee('fct_knmi_block.php', false)
             ->assertSee('KNMI HARMONIE via Open-Meteo')
-            ->assertDontSee('outside station coverage');
+            ->assertDontSee('KNMI HARMONIE via Open-Meteo (outside station coverage)');
 
         $this->assertDoesNotMatchRegularExpression(
             '/<option[^>]*value="fct_knmi_block\.php"[^>]*disabled/i',
