@@ -162,3 +162,14 @@
         background-image: none !important;
     }
 }
+
+.radar-smooth-layer {
+    transition: opacity var(--radar-fade-ms, 320ms) ease-in-out;
+    will-change: opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .radar-smooth-layer {
+        transition: none;
+    }
+}

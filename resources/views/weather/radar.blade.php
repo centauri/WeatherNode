@@ -477,10 +477,7 @@ function radarDisplay() {
             this.setRadarFrameTimeToNow();
             
             // Clean up previous provider
-            if (this.animationInterval) {
-                clearInterval(this.animationInterval);
-                this.animationInterval = null;
-            }
+            this.stopAnimation();
             if (this.refreshInterval) {
                 clearInterval(this.refreshInterval);
                 this.refreshInterval = null;
@@ -529,6 +526,8 @@ function radarDisplay() {
             }
             
             const zoom = Math.min(Math.max(this.rainviewerZoom, 0), 7);
+            const fadeMs = Math.min(400, Math.max(150, Math.round(this.frameDelay * 0.45)));
+            mapContainer.style.setProperty('--radar-fade-ms', `${fadeMs}ms`);
             
             this.radarMap = L.map('radar-map-main', {
                 center: [this.stationLat, this.stationLon],
@@ -571,10 +570,7 @@ function radarDisplay() {
 
             this.visibilityHandler = () => {
                 if (document.hidden) {
-                    if (this.animationInterval) {
-                        clearInterval(this.animationInterval);
-                        this.animationInterval = null;
-                    }
+                    this.stopAnimation();
                     return;
                 }
                 if (this.currentProvider !== 'rainviewer' || this.rainviewerMode !== 'api') return;
@@ -812,19 +808,38 @@ function radarDisplay() {
             this.radarFrameTimeLabel = this.formatUnixTimestamp(Math.floor(Date.now() / 1000));
         },
         
-        startAnimation() {
+        stopAnimation() {
             if (this.animationInterval) {
-                clearInterval(this.animationInterval);
+                clearTimeout(this.animationInterval);
+                this.animationInterval = null;
             }
+        },
+
+        startAnimation() {
+            this.stopAnimation();
             
-            this.showFrame(0);
+            this.showFrame(this.currentFrameIndex);
             
             if (this.isPlaying && this.radarFrames.length > 1) {
-                this.animationInterval = setInterval(() => {
-                    this.currentFrameIndex = (this.currentFrameIndex + 1) % this.radarFrames.length;
-                    this.showFrame(this.currentFrameIndex);
-                }, this.frameDelay);
+                this.scheduleNextFrame();
             }
+        },
+
+        scheduleNextFrame() {
+            this.stopAnimation();
+            if (!this.isPlaying || this.radarFrames.length <= 1) return;
+
+            const isLastFrame = this.currentFrameIndex === this.radarFrames.length - 1;
+            const delay = isLastFrame
+                ? Math.max(Math.round(this.frameDelay * 1.8), 1200)
+                : this.frameDelay;
+
+            this.animationInterval = setTimeout(() => {
+                if (!this.isPlaying || this.radarFrames.length <= 1) return;
+                this.currentFrameIndex = (this.currentFrameIndex + 1) % this.radarFrames.length;
+                this.showFrame(this.currentFrameIndex);
+                this.scheduleNextFrame();
+            }, delay);
         },
         
         // Build the Leaflet layer for a frame without adding it to the map.
@@ -848,6 +863,7 @@ function radarDisplay() {
                     opacity: layerOpacity,
                     layer: L.imageOverlay(imageUrl, bounds, {
                         opacity: 0,
+                        className: 'radar-smooth-layer',
                         attribution: String(frame.attribution || 'Future radar'),
                         crossOrigin: useCrossOrigin
                     })
@@ -868,6 +884,7 @@ function radarDisplay() {
                     opacity: layerOpacity,
                     layer: L.tileLayer(tileUrlTemplate, {
                         opacity: 0,
+                        className: 'radar-smooth-layer',
                         attribution: String(frame.attribution || 'Future radar'),
                         minZoom,
                         maxZoom,
@@ -889,6 +906,7 @@ function radarDisplay() {
                 opacity: 0.7,
                 layer: L.tileLayer(tileUrl, {
                     opacity: 0,
+                    className: 'radar-smooth-layer',
                     attribution: 'RainViewer',
                     minZoom: 0,
                     maxZoom: 7,
@@ -961,6 +979,16 @@ function radarDisplay() {
             next.layer.setOpacity(next.opacity);
             this.activeFrameLayerIndex = frameIndex;
             this.radarLayer = next.layer;
+
+            // Pre-warm the next frame at opacity 0 so its tiles/image are decoded before the cross-fade.
+            if (this.radarFrames.length > 1) {
+                const nextIndex = (frameIndex + 1) % this.radarFrames.length;
+                const nextFrame = this.radarFrames[nextIndex];
+                const nextUrl = String(nextFrame?.proxyUrl || nextFrame?.imageUrl || '');
+                if (!nextUrl.includes('anonymous.api.dataplatform.knmi.nl')) {
+                    this.frameLayerAt(nextIndex);
+                }
+            }
         },
         
         setupImageRefresh() {
@@ -1700,6 +1728,9 @@ function precipForecast() {
                 }
 
                 try {
+                    const fadeMs = Math.min(350, Math.max(140, Math.round(this.animationSpeed * 0.45)));
+                    mapElement.style.setProperty('--radar-fade-ms', `${fadeMs}ms`);
+
                     const dataBounds = L.latLngBounds(this.nowcastDataBounds);
                     const focusBounds = dataBounds.pad(0.16);
                     this.nowcastMap = L.map('nowcast-map', {
@@ -1773,6 +1804,7 @@ function precipForecast() {
                     const isExternal = /^https?:\/\//i.test(rawUrl);
                     const nextLayer = L.imageOverlay(cachedUrl, this.nowcastDataBounds, {
                         opacity: 0,
+                        className: 'radar-smooth-layer',
                         attribution: 'KNMI',
                         crossOrigin: !isExternal || rawUrl.startsWith(window.location.origin),
                     }).addTo(this.nowcastMap);
@@ -1829,15 +1861,27 @@ function precipForecast() {
                 
                 if (this.totalSteps <= 1) return;
 
-                this.animationInterval = setInterval(() => {
-                    this.currentStep = (this.currentStep + 1) % this.totalSteps;
-                    this.showFrame(this.currentStep);
-                }, this.animationSpeed);
+                const scheduleNext = () => {
+                    if (!this.isPlaying || this.totalSteps <= 1) return;
+                    const isLastStep = this.currentStep === this.totalSteps - 1;
+                    const delay = isLastStep
+                        ? Math.max(Math.round(this.animationSpeed * 1.8), 1200)
+                        : this.animationSpeed;
+
+                    this.animationInterval = setTimeout(() => {
+                        if (!this.isPlaying || this.totalSteps <= 1) return;
+                        this.currentStep = (this.currentStep + 1) % this.totalSteps;
+                        this.showFrame(this.currentStep);
+                        scheduleNext();
+                    }, delay);
+                };
+
+                scheduleNext();
             },
 
             stopAnimation() {
                 if (this.animationInterval) {
-                    clearInterval(this.animationInterval);
+                    clearTimeout(this.animationInterval);
                     this.animationInterval = null;
                 }
             },
