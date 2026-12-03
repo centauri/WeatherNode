@@ -27,11 +27,15 @@
            class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400">
 
     <p class="text-xs text-gray-500 dark:text-gray-400 mt-1.5">
-        {{ __('Free from KNMI Data Platform (20 req/s & 1,000 req/hr dedicated vs. shared anonymous quota). Request a') }}
-        <a href="https://developer.dataplatform.knmi.nl/wms/"
+        {{ __('Free from KNMI Data Platform (20 req/s & 1,000 req/hr dedicated vs. shared anonymous quota).') }}
+        <a href="https://developer.dataplatform.knmi.nl/register"
            target="_blank"
            rel="noopener noreferrer"
-           class="text-blue-600 dark:text-blue-400 hover:underline font-medium">{{ __('WMS API key') }}</a>
+           class="text-blue-600 dark:text-blue-400 hover:underline font-medium">{{ __('Create a free account') }}</a>{{ __(', then request a') }}
+        <a href="https://developer.dataplatform.knmi.nl/apis"
+           target="_blank"
+           rel="noopener noreferrer"
+           class="text-blue-600 dark:text-blue-400 hover:underline font-medium">{{ __('Web Map Service (WMS) API key') }}</a>
         {{ __('(not Open Data API). Stored encrypted, proxied server-side, and shared by both KNMI Radar Nowcast and KNMI WMS Satellite layers.') }}
     </p>
 

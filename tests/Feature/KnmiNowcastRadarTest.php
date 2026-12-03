@@ -396,6 +396,8 @@ XML;
             ->assertOk();
         $radarPage->assertSee('name="knmi_wms_api_key"', false);
         $radarPage->assertSee('name="knmi_wms_api_key_clear"', false);
+        $radarPage->assertSee('https://developer.dataplatform.knmi.nl/register', false);
+        $radarPage->assertSee('https://developer.dataplatform.knmi.nl/apis', false);
         $radarPage->assertDontSee($secret);
 
         $satellitePage = $this->actingAs($admin)
@@ -403,6 +405,8 @@ XML;
             ->assertOk();
         $satellitePage->assertSee('name="knmi_wms_api_key"', false);
         $satellitePage->assertSee('name="knmi_wms_api_key_clear"', false);
+        $satellitePage->assertSee('https://developer.dataplatform.knmi.nl/register', false);
+        $satellitePage->assertSee('https://developer.dataplatform.knmi.nl/apis', false);
         $satellitePage->assertDontSee($secret);
     }
 }
