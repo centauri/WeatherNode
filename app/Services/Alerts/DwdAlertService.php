@@ -195,7 +195,7 @@ class DwdAlertService implements AlertServiceInterface
         }
 
         $decoded = json_decode($trimmed, true);
-        if (! is_array($decoded) || ! array_key_exists('warnings', $decoded)) {
+        if (! is_array($decoded) || ! isset($decoded['warnings']) || ! is_array($decoded['warnings'])) {
             return null;
         }
 
@@ -212,7 +212,7 @@ class DwdAlertService implements AlertServiceInterface
     private function fetchFeedPayload(): ?array
     {
         $cached = Cache::get(self::FEED_CACHE_KEY);
-        if (is_array($cached) && array_key_exists('warnings', $cached)) {
+        if (is_array($cached) && isset($cached['warnings']) && is_array($cached['warnings'])) {
             return $cached;
         }
 
@@ -310,11 +310,14 @@ class DwdAlertService implements AlertServiceInterface
                 $startIso = $this->formatMillis($raw['start'] ?? null);
                 $endIso = $this->formatMillis($raw['end'] ?? null);
 
-                // Deduplicate identical warnings across multiple WarnCells in the same state.
+                // Deduplicate identical warnings across multiple WarnCells in the same state,
+                // keeping alerts with materially different descriptions or instructions separate.
                 $dedupeKey = implode('|', [
                     $warningType,
                     mb_strtolower($event),
                     mb_strtolower($headline),
+                    mb_strtolower(preg_replace('/\s+/', ' ', $description) ?? $description),
+                    mb_strtolower(preg_replace('/\s+/', ' ', $instruction) ?? $instruction),
                     (string) $severity,
                 ]);
 

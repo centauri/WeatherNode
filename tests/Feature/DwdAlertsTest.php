@@ -277,4 +277,126 @@ class DwdAlertsTest extends TestCase
         $page->assertSee('DWD Configuration');
         $page->assertSee('Service Connected');
     }
+
+    public function test_stale_meteoalarm_region_name_does_not_override_dwd_region_label(): void
+    {
+        Setting::setValue('alerts.source', 'dwd', 'select', 'alerts');
+        Setting::setValue('alerts.region_name', 'Noord-Holland', 'string', 'alerts');
+        Setting::setValue('alerts.region_code', 'NL011', 'string', 'alerts');
+        Setting::setValue('alerts.dwd_state', 'BY', 'string', 'alerts');
+        Setting::setValue('alerts.dwd_region', 'Stadt München', 'string', 'alerts');
+
+        $this->assertSame('Stadt München', AlertServiceFactory::configuredRegionLabel());
+
+        Setting::setValue('alerts.dwd_region', '', 'string', 'alerts');
+        $this->assertSame('Bayern', AlertServiceFactory::configuredRegionLabel());
+    }
+
+    public function test_rejects_non_array_warnings_payload_and_keeps_distinct_descriptions_separate(): void
+    {
+        $this->assertNull(DwdAlertService::decodeJsonpPayload('warnWetter.loadWarnings({"warnings":null});'));
+        $this->assertNull(DwdAlertService::decodeJsonpPayload('warnWetter.loadWarnings({"warnings":"invalid"});'));
+
+        $nowMs = Carbon::now('UTC')->timestamp * 1000;
+        $futureEndMs = Carbon::now('UTC')->addHours(4)->timestamp * 1000;
+        $payload = [
+            'time' => $nowMs,
+            'warnings' => [
+                '109162000' => [
+                    [
+                        'state' => 'Bayern',
+                        'stateShort' => 'BY',
+                        'regionName' => 'Stadt München',
+                        'type' => 1,
+                        'level' => 3,
+                        'event' => 'STURMBÖEN',
+                        'headline' => 'Amtliche WARNUNG vor STURMBÖEN',
+                        'description' => 'Böen bis 75 km/h im Flachland.',
+                        'instruction' => 'Sichern Sie lose Gegenstände.',
+                        'start' => $nowMs,
+                        'end' => $futureEndMs,
+                    ],
+                ],
+                '109180000' => [
+                    [
+                        'state' => 'Bayern',
+                        'stateShort' => 'BY',
+                        'regionName' => 'Kreis Garmisch-Partenkirchen',
+                        'type' => 1,
+                        'level' => 3,
+                        'event' => 'STURMBÖEN',
+                        'headline' => 'Amtliche WARNUNG vor STURMBÖEN',
+                        'description' => 'Schwere Sturmböen bis 100 km/h in Gipfellagen.',
+                        'instruction' => 'Meiden Sie Berglagen.',
+                        'start' => $nowMs,
+                        'end' => $futureEndMs,
+                    ],
+                ],
+            ],
+        ];
+
+        Http::fake([
+            'www.dwd.de/*' => Http::response('warnWetter.loadWarnings('.json_encode($payload).');', 200),
+        ]);
+
+        $alerts = (new DwdAlertService('BY', ''))->getActiveAlerts();
+        $this->assertCount(2, $alerts);
+    }
+
+    public function test_poller_preserves_cached_alerts_on_dwd_outage_and_save_preserves_or_refreshes_cache(): void
+    {
+        Setting::setValue('alerts.enabled', '1', 'boolean', 'alerts');
+        Setting::setValue('alerts.source', 'dwd', 'select', 'alerts');
+        Setting::setValue('alerts.dwd_state', 'BY', 'string', 'alerts');
+        Setting::setValue('alerts.dwd_region', '', 'string', 'alerts');
+
+        $existing = [[
+            'title' => 'Existing Storm Warning',
+            'severity' => 3,
+            'source' => 'dwd',
+            'source_label' => 'DWD',
+        ]];
+        Cache::put('weather_alerts', $existing, now()->addMinutes(15));
+
+        // DWD outage during scheduled poll -> keeps existing weather_alerts cache instead of overwriting with []
+        // Subsequent state change -> invalidates old alerts and immediately repopulates from the recovered feed
+        Http::fake([
+            'www.dwd.de/*' => Http::sequence()
+                ->push('Service Unavailable', 503)
+                ->push($this->sampleJsonpFeed(), 200),
+        ]);
+
+        $this->artisan('weather:poll-external', ['--source' => 'alerts'])
+            ->assertFailed();
+
+        $this->assertSame($existing, Cache::get('weather_alerts'));
+
+        // Saving unchanged enabled config must NOT wipe existing weather_alerts
+        $admin = User::factory()->create(['is_admin' => true]);
+        $this->actingAs($admin)
+            ->post(route('admin.settings.alerts.update'), [
+                'alerts_enabled' => '1',
+                'source' => 'dwd',
+                'dwd_state' => 'BY',
+                'dwd_region' => '',
+            ])
+            ->assertRedirect(route('admin.settings.alerts'));
+
+        $this->assertSame($existing, Cache::get('weather_alerts'));
+
+        // Changing DWD state invalidates old alerts and immediately repopulates fresh warnings when feed succeeds
+        $this->actingAs($admin)
+            ->post(route('admin.settings.alerts.update'), [
+                'alerts_enabled' => '1',
+                'source' => 'dwd',
+                'dwd_state' => 'NS',
+                'dwd_region' => '',
+            ])
+            ->assertRedirect(route('admin.settings.alerts'));
+
+        $refreshed = Cache::get('weather_alerts');
+        $this->assertIsArray($refreshed);
+        $this->assertCount(1, $refreshed);
+        $this->assertSame('Amtliche WARNUNG vor FROST', $refreshed[0]['title']);
+    }
 }

@@ -6,6 +6,7 @@ use App\Models\Setting;
 use App\Services\AirQuality\WaqiService;
 use App\Services\AirQuality\LuftdatenService;
 use App\Services\Pollen\PollenAggregator;
+use App\Services\Alerts\AlertServiceFactory;
 use App\Services\Alerts\MeteoalarmService;
 use App\Services\Astronomy\AuroraService;
 use App\Services\Weather\EcowittService;
@@ -1201,7 +1202,15 @@ class PollExternalData extends Command
         $this->line("⚠️ Polling weather alerts ({$source})...");
 
         try {
-            $service = \App\Services\Alerts\AlertServiceFactory::make();
+            $service = AlertServiceFactory::make();
+            $fetched = $service->fetchAlerts();
+
+            if ($fetched === null) {
+                $this->error("   Error: {$source} alert feed unavailable (keeping existing cache)");
+                Log::warning('Poll alerts failed: upstream feed returned null', ['source' => $source]);
+                return false;
+            }
+
             $data = $service->getActiveAlerts();
 
             Cache::put('weather_alerts', $data, now()->addMinutes($this->cacheTTLs['alerts']));
