@@ -16,6 +16,7 @@ class RadarSourceRegistryTest extends TestCase
         $this->assertContains('rainviewer', $ids);
         $this->assertContains('knmi', $ids);
         $this->assertContains('buienradar', $ids);
+        $this->assertContains('dwd', $ids);
     }
 
     public function test_each_source_declares_a_label_and_its_coverage(): void
@@ -26,6 +27,7 @@ class RadarSourceRegistryTest extends TestCase
         }
 
         $this->assertSame('Netherlands', RadarSourceRegistry::all()['knmi']['coverage']);
+        $this->assertSame('Germany', RadarSourceRegistry::all()['dwd']['coverage']);
         $this->assertSame('Worldwide', RadarSourceRegistry::all()['rainviewer']['coverage']);
     }
 

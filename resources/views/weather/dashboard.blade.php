@@ -4627,10 +4627,13 @@
                 <div class="flex items-center justify-between mb-4">
                     <h3 class="font-semibold">🛰️ {{ __('Precipitation radar') }}</h3>
                     @php
-                        $radarProvider = \App\Models\Setting::getValue('radar.provider', 'rainviewer');
+                        $mainRadarProvider = \App\Models\Setting::getValue('radar.provider', 'rainviewer');
+                        $widgetProvider = \App\Models\Setting::getValue('radar.widget_provider', '');
+                        $radarProvider = $widgetProvider ?: $mainRadarProvider;
                         $providerLabels = [
                             'knmi' => 'KNMI',
                             'buienradar' => 'Buienradar',
+                            'dwd' => 'DWD',
                             'rainviewer' => 'RainViewer'
                         ];
                         $providerLabel = $providerLabels[$radarProvider] ?? 'KNMI';
@@ -4639,9 +4642,6 @@
                 </div>
                 <div data-theme-surface="dark" class="aspect-video bg-black/30 rounded-xl overflow-hidden relative">
                     @php
-                        // Check if widget has separate provider setting
-                        $widgetProvider = \App\Models\Setting::getValue('radar.widget_provider', '');
-                        $radarProvider = $widgetProvider ?: \App\Models\Setting::getValue('radar.provider', 'rainviewer');
                         $radarUrl = \App\Models\Setting::getValue('radar.url', '');
                         $stationLat = \App\Models\Setting::latitude();
                         $stationLon = \App\Models\Setting::longitude();
@@ -4698,8 +4698,11 @@
 	                            $isFlatTheme = (($siteTheme ?? 'fx') === 'flat');
 	                            $buienradarStaticUrl = 'https://api.buienradar.nl/image/1.0/radarmapnl?w=500&h=512';
 	                            $knmiStaticUrl = 'https://cdn.knmi.nl/knmi/map/page/weer/actueel-weer/neerslagradar/WWWRADARPRE_loop.gif';
+	                            $dwdLoopUrl = 'https://www.dwd.de/DWD/wetter/radar/radfilm_brd_akt.gif';
+	                            $dwdStaticUrl = 'https://www.dwd.de/DWD/wetter/radar/rad_brd_akt.jpg';
 
-	                            $resolvedRadarUrl = is_string($radarUrl) ? trim($radarUrl) : '';
+	                            $usingSeparateWidgetProvider = $widgetProvider !== '' && $widgetProvider !== $mainRadarProvider;
+	                            $resolvedRadarUrl = (!$usingSeparateWidgetProvider && is_string($radarUrl)) ? trim($radarUrl) : '';
 	                            $useRainviewerFallback = false;
 
 	                            if ($resolvedRadarUrl === '') {
@@ -4707,6 +4710,7 @@
 	                                $resolvedRadarUrl = match($radarProvider) {
 	                                    'buienradar' => $buienradarStaticUrl,
 	                                    'knmi' => $knmiStaticUrl,
+	                                    'dwd' => $dwdLoopUrl,
 	                                    default => '', // Will trigger RainViewer fallback
 	                                };
 
@@ -4717,9 +4721,11 @@
 	                            }
 
 	                            // Flat mode is a low-power mode: avoid animated loop GIF radars.
-	                            if (!$useRainviewerFallback && $isFlatTheme && is_string($resolvedRadarUrl) && str_contains($resolvedRadarUrl, '_loop.gif')) {
-	                                $resolvedRadarUrl = $buienradarStaticUrl;
+	                            if (!$useRainviewerFallback && $isFlatTheme && is_string($resolvedRadarUrl) && str_contains($resolvedRadarUrl, '.gif')) {
+	                                $resolvedRadarUrl = $radarProvider === 'dwd' ? $dwdStaticUrl : $buienradarStaticUrl;
 	                            }
+
+	                            $widgetRegionLabel = $radarProvider === 'dwd' ? __('Germany') : __('Netherlands');
 	                        @endphp
 	                        @if($useRainviewerFallback)
 	                            {{-- RainViewer iframe as worldwide fallback --}}
@@ -4745,7 +4751,7 @@
 	                                 decoding="async"
 	                                 onerror="this.parentElement.innerHTML='<div class=\'absolute inset-0 flex items-center justify-center text-ui-subtle\'>🛰️ {{ __('Radar not available') }}</div>'">
 	                            <div data-theme-surface="dark" class="absolute bottom-2 left-2 text-xs bg-black/50 px-2 py-1 rounded">
-	                                📍 {{ __('Netherlands') }}
+	                                📍 {{ $widgetRegionLabel }}
 	                            </div>
 	                        @else
 	                            <div class="absolute inset-0 flex items-center justify-center text-ui-subtle">🛰️ {{ __('Radar not available') }}</div>

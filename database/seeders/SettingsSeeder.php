@@ -206,13 +206,13 @@ class SettingsSeeder extends Seeder
             // ===== Radar =====
             ['key' => 'radar.enabled', 'value' => '1', 'type' => 'boolean', 'group' => 'radar', 'description' => 'Enable rain radar display'],
             ['key' => 'radar.url', 'value' => 'https://cdn.knmi.nl/knmi/map/page/weer/actueel-weer/neerslagradar/WWWRADARTMP_loop.gif', 'type' => 'string', 'group' => 'radar', 'description' => 'Radar animation URL'],
-            ['key' => 'radar.provider', 'value' => 'rainviewer', 'type' => 'select', 'group' => 'radar', 'description' => 'Radar provider', 'options' => 'knmi:KNMI,buienradar:Buienradar,rainviewer:RainViewer'],
+            ['key' => 'radar.provider', 'value' => 'rainviewer', 'type' => 'select', 'group' => 'radar', 'description' => 'Radar provider', 'options' => 'knmi:KNMI,buienradar:Buienradar,dwd:DWD,rainviewer:RainViewer'],
             ['key' => 'radar.rainviewer_zoom', 'value' => '7', 'type' => 'integer', 'group' => 'radar', 'description' => 'RainViewer map zoom level (0=world, 1-7; max 7 as of 2026)'],
             ['key' => 'radar.rainviewer_mode', 'value' => 'api', 'type' => 'select', 'group' => 'radar', 'description' => 'RainViewer display mode', 'options' => 'api:API (animated map),iframe:Iframe embed'],
             ['key' => 'radar.frame_delay', 'value' => '1000', 'type' => 'select', 'group' => 'radar', 'description' => 'Animation speed between radar frames. Slower = fewer requests, less chance of rate limiting.', 'options' => '500:Fast (500ms),800:Normal (800ms),1000:Balanced (1000ms),1500:Slow (1500ms),2000:Very slow (2000ms)'],
             ['key' => 'radar.card_sources', 'value' => '', 'type' => 'string', 'group' => 'radar', 'description' => 'Additional radar sources to show on the radar page, besides the main provider'],
             ['key' => 'radar.use_proxy', 'value' => '0', 'type' => 'boolean', 'group' => 'radar', 'description' => 'Use server-side tile caching. Prevents rate limiting and CORS issues. WARNING: May not work on shared hosting due to security restrictions (508 errors). Recommended for VPS/dedicated servers only.'],
-            ['key' => 'radar.widget_provider', 'value' => '', 'type' => 'select', 'group' => 'radar', 'description' => 'Widget radar provider (leave empty to use main provider)', 'options' => ':Use main provider,knmi:KNMI,buienradar:Buienradar,rainviewer:RainViewer'],
+            ['key' => 'radar.widget_provider', 'value' => '', 'type' => 'select', 'group' => 'radar', 'description' => 'Widget radar provider (leave empty to use main provider)', 'options' => ':Use main provider,knmi:KNMI,buienradar:Buienradar,dwd:DWD,rainviewer:RainViewer'],
             ['key' => 'radar.widget_rainviewer_mode', 'value' => 'api', 'type' => 'select', 'group' => 'radar', 'description' => 'Widget RainViewer display mode', 'options' => 'api:API (animated map),iframe:Iframe embed'],
             ['key' => 'radar.widget_future_frames_provider', 'value' => 'auto', 'type' => 'select', 'group' => 'radar', 'description' => 'Provider used for dashboard future radar frames', 'options' => 'auto:Auto,none:Disabled,knmi:KNMI,noaa:NOAA (US)'],
 

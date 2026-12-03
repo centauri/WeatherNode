@@ -27,13 +27,19 @@
     );
     $showKnmi = in_array('knmi', $visibleSources, true);
     $showBuienradar = in_array('buienradar', $visibleSources, true);
+    $showDwd = in_array('dwd', $visibleSources, true);
     $satelliteEnabled = (bool) \App\Models\Setting::getValue('satellite.enabled', true);
     $providerLabels = [
         'knmi' => 'KNMI',
         'buienradar' => 'Buienradar',
+        'dwd' => 'DWD',
         'rainviewer' => 'RainViewer'
     ];
     $providerLabel = $providerLabels[$radarProvider] ?? 'KNMI';
+    $dwdMainUrl = ($radarProvider === 'dwd' && is_string($radarUrl) && trim($radarUrl) !== '')
+        ? trim($radarUrl)
+        : 'https://www.dwd.de/DWD/wetter/radar/radfilm_brd_akt.gif';
+    $dwdMainSrc = $dwdMainUrl . (str_contains($dwdMainUrl, '?') ? '&' : '?') . 't=' . time();
 @endphp
 <div class="space-y-6">
     <!-- Header -->
@@ -79,6 +85,18 @@
                      onerror="this.parentElement.innerHTML='<div class=\'absolute inset-0 flex items-center justify-center text-ui-subtle\'>{{ __('Radar not available') }}</div>'">
             </div>
             
+            @endif
+
+            @if($showDwd)
+            {{-- DWD Radar --}}
+            <div x-show="currentProvider === 'dwd'" class="w-full h-full">
+                <img id="radar-main-image-dwd"
+                     src="{{ $dwdMainSrc }}"
+                     alt="{{ __('DWD precipitation radar') }}"
+                     class="w-full h-full object-contain"
+                     onerror="this.parentElement.innerHTML='<div class=\'absolute inset-0 flex items-center justify-center text-ui-subtle\'>📡 {{ __('Radar not available') }}</div>'">
+            </div>
+
             @endif
 
             {{-- RainViewer API --}}
@@ -143,6 +161,21 @@
                 <img id="radar-buienradar-image" 
                      src="https://api.buienradar.nl/image/1.0/radarmapnl?w=500&h=512&t={{ time() }}" 
                      alt="Buienradar" 
+                     class="w-full h-full object-contain"
+                     onerror="this.parentElement.innerHTML='<div class=\'absolute inset-0 flex items-center justify-center text-ui-subtle\'>{{ __('Radar not available') }}</div>'">
+            </div>
+        </div>
+
+        @endif
+
+        <!-- DWD -->
+        @if($showDwd)
+        <div class="bg-weather-card rounded-2xl p-4 border border-ui-line/10">
+            <h3 class="font-semibold mb-3">DWD</h3>
+            <div data-theme-surface="dark" class="aspect-square md:aspect-video [@media(max-height:600px)]:max-h-[70vh] bg-black/30 rounded-xl overflow-hidden relative">
+                <img id="radar-dwd-image"
+                     src="https://www.dwd.de/DWD/wetter/radar/rad_brd_akt.jpg?t={{ time() }}"
+                     alt="DWD"
                      class="w-full h-full object-contain"
                      onerror="this.parentElement.innerHTML='<div class=\'absolute inset-0 flex items-center justify-center text-ui-subtle\'>{{ __('Radar not available') }}</div>'">
             </div>
@@ -996,7 +1029,7 @@ function radarDisplay() {
             // Refresh KNMI image
             const knmiImg = document.getElementById('radar-main-image-knmi');
             if (knmiImg && this.currentProvider === 'knmi') {
-                setInterval(() => {
+                this.refreshInterval = setInterval(() => {
                     if (!document.hidden && this.currentProvider === 'knmi') {
                         this.refreshImage(knmiImg);
                     }
@@ -1006,11 +1039,21 @@ function radarDisplay() {
             // Refresh Buienradar image
             const buienradarImg = document.getElementById('radar-main-image-buienradar');
             if (buienradarImg && this.currentProvider === 'buienradar') {
-                setInterval(() => {
+                this.refreshInterval = setInterval(() => {
                     if (!document.hidden && this.currentProvider === 'buienradar') {
                         this.refreshImage(buienradarImg);
                     }
                 }, 60000);
+            }
+
+            // Refresh DWD image every 5 minutes (matching DWD publish cadence)
+            const dwdImg = document.getElementById('radar-main-image-dwd');
+            if (dwdImg && this.currentProvider === 'dwd') {
+                this.refreshInterval = setInterval(() => {
+                    if (!document.hidden && this.currentProvider === 'dwd') {
+                        this.refreshImage(dwdImg);
+                    }
+                }, 300000);
             }
         },
         
