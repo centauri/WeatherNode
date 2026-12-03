@@ -100,8 +100,9 @@
             
             <div data-theme-surface="dark" class="absolute bottom-6 left-2 md:bottom-4 md:left-4 radar-overlay-panel pointer-events-none text-xs bg-black/70 px-2 py-1.5 md:px-3 md:py-2 rounded-lg max-w-[60%] md:max-w-none">
                 <div class="flex items-center gap-2">
-                    <span class="live-indicator inline-block w-2 h-2 bg-green-500 text-on-accent rounded-full"></span>
-                    <span x-text="'{{ __('Live') }} - ' + getProviderLabel(currentProvider)"></span>
+                    <span class="live-indicator inline-block w-2 h-2 text-on-accent rounded-full"
+                          :class="activeFrameIsForecast ? 'bg-blue-400' : 'bg-green-500'"></span>
+                    <span x-text="(activeFrameIsForecast ? '{{ __('Forecast') }}' : '{{ __('Live') }}') + ' - ' + (activeFrameProviderLabel || getProviderLabel(currentProvider))"></span>
                 </div>
                 <div class="mt-1 text-[11px] text-ui-secondary truncate" x-text="stationLocationLabel"></div>
             </div>
@@ -435,6 +436,8 @@ function radarDisplay() {
         lastRadarGenerated: null,
         visibilityHandler: null,
         futureFramesProvider: 'none',
+        activeFrameProviderLabel: '',
+        activeFrameIsForecast: false,
         
         init() {
             this.setRadarFrameTimeToNow();
@@ -449,13 +452,28 @@ function radarDisplay() {
             const labels = {
                 'knmi': 'KNMI',
                 'buienradar': 'Buienradar',
-                'rainviewer': 'RainViewer'
+                'rainviewer': 'RainViewer',
+                'noaa': 'NOAA NWS NDFD'
             };
-            return labels[provider] || 'KNMI';
+            return labels[provider] || (provider ? String(provider).toUpperCase() : 'KNMI');
+        },
+
+        getFrameProviderLabel(frame) {
+            if (frame?.source === 'future_provider') {
+                const attribution = typeof frame.attribution === 'string' ? frame.attribution.trim() : '';
+                if (attribution) {
+                    return attribution;
+                }
+                return this.getProviderLabel(String(frame.provider || this.futureFramesProvider || ''));
+            }
+
+            return this.getProviderLabel(this.currentProvider);
         },
         
         switchProvider(provider) {
             this.currentProvider = provider;
+            this.activeFrameIsForecast = false;
+            this.activeFrameProviderLabel = '';
             this.setRadarFrameTimeToNow();
             
             // Clean up previous provider
@@ -917,6 +935,8 @@ function radarDisplay() {
             const frameIndex = index % this.radarFrames.length;
             const frame = this.radarFrames[frameIndex];
             this.radarFrameTimeLabel = this.formatRadarFrameTimeLabel(frame);
+            this.activeFrameIsForecast = frame?.source === 'future_provider';
+            this.activeFrameProviderLabel = this.getFrameProviderLabel(frame);
 
             const next = this.frameLayerAt(frameIndex);
             if (!next) return;

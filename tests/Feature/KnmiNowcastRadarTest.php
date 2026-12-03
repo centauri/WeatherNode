@@ -409,4 +409,15 @@ XML;
         $satellitePage->assertSee('https://developer.dataplatform.knmi.nl/apis', false);
         $satellitePage->assertDontSee($secret);
     }
+
+    public function test_radar_page_renders_dynamic_per_frame_provider_badge(): void
+    {
+        Setting::setValue('radar.provider', 'rainviewer', 'string', 'radar');
+        Setting::setValue('radar.rainviewer_mode', 'api', 'string', 'radar');
+
+        $page = $this->get('/radar')->assertOk();
+        $page->assertSee('activeFrameProviderLabel', false);
+        $page->assertSee('activeFrameIsForecast', false);
+        $page->assertSee('getFrameProviderLabel', false);
+    }
 }

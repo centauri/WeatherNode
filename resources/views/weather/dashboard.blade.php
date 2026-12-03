@@ -4635,7 +4635,7 @@
                         ];
                         $providerLabel = $providerLabels[$radarProvider] ?? 'KNMI';
                     @endphp
-                    <span class="text-xs text-ui-muted">{{ $providerLabel }}</span>
+                    <span class="text-xs text-ui-muted" x-text="radarFrameProviderLabel || @js($providerLabel)">{{ $providerLabel }}</span>
                 </div>
                 <div data-theme-surface="dark" class="aspect-video bg-black/30 rounded-xl overflow-hidden relative">
                     @php

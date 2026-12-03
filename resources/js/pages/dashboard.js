@@ -1320,6 +1320,7 @@ function weatherDashboard() {
                 _radarPendingLayer: null,
                 _radarSwapToken: 0,
                 radarFrameTimeLabel: '',
+                radarFrameProviderLabel: '',
                 radarZoomLevel: null,
                 _radarZoomListener: null,
                 _visibilityListener: null,
@@ -2747,6 +2748,25 @@ function weatherDashboard() {
                     return 0;
                 },
 
+                getRadarFrameProviderLabel(frame) {
+                    if (frame?.source === 'future_provider') {
+                        const attribution = typeof frame.attribution === 'string' ? frame.attribution.trim() : '';
+                        if (attribution) {
+                            return attribution;
+                        }
+
+                        const provider = String(frame.provider || '').toLowerCase();
+                        const labels = {
+                            knmi: 'KNMI',
+                            noaa: 'NOAA NWS NDFD',
+                        };
+
+                        return labels[provider] || (provider ? provider.toUpperCase() : 'Forecast');
+                    }
+
+                    return 'RainViewer';
+                },
+
                 showRadarFrame(index) {
                     if (!this._radarMap || !this._radarFrames.length || !window.L) {
                         return;
@@ -2759,6 +2779,7 @@ function weatherDashboard() {
                     if (!isFutureProviderFrame && !frame?.path) return;
 
                     this.radarFrameTimeLabel = this.formatRadarFrameTimeLabel(frame);
+                    this.radarFrameProviderLabel = this.getRadarFrameProviderLabel(frame);
 
                     if (this._radarPendingLayer) {
                         this._radarPendingLayer.off();
@@ -2985,6 +3006,7 @@ function weatherDashboard() {
                     this._radarMapInitialized = false;
                     this._radarMapInitPending = false;
                     this.radarFrameTimeLabel = '';
+                    this.radarFrameProviderLabel = '';
                     this.radarZoomLevel = null;
                 },
 
