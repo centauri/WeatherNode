@@ -217,7 +217,7 @@ class DwdPollenService
      * @param  array<string, mixed>  $entry
      * @return array<string, mixed>
      */
-    private function parseRegion(array $entry, string $lastUpdate): array
+    private function parseRegion(array $entry, string $lastUpdate): ?array
     {
         $baseDate = $this->parseBaseDate($lastUpdate);
         $pollen = is_array($entry['Pollen'] ?? null) ? $entry['Pollen'] : [];
@@ -228,12 +228,32 @@ class DwdPollenService
             2 => 'dayafter_to',
         ];
 
+        // Keep days on or after the earlier of UTC today and Berlin today so
+        // (a) pre-11:00 CET mornings shift yesterday's `tomorrow` slot into today, and
+        // (b) 22:00–23:59 UTC (00:00–01:59 CEST) still aligns with Open-Meteo's UTC date.
+        $berlinToday = Carbon::now('Europe/Berlin')->startOfDay();
+        $utcToday = Carbon::now('UTC')->startOfDay();
+        $earliestValidDate = $utcToday->format('Y-m-d') < $berlinToday->format('Y-m-d')
+            ? $utcToday->format('Y-m-d')
+            : $berlinToday->format('Y-m-d');
+
         $forecast = [];
+        $speciesByDate = [];
         foreach ($daySlots as $offset => $field) {
+            $date = $baseDate->copy()->addDays($offset)->format('Y-m-d');
+            if ($date < $earliestValidDate) {
+                continue;
+            }
+
             $categoryMax = [
                 'grass' => null,
                 'tree' => null,
                 'weed' => null,
+            ];
+            $daySpecies = [
+                'tree' => [],
+                'grass' => [],
+                'weed' => [],
             ];
 
             foreach (self::SPECIES_MAP as $dwdKey => $meta) {
@@ -251,6 +271,11 @@ class DwdPollenService
                 $categoryMax[$cat] = $categoryMax[$cat] === null
                     ? $riskIndex
                     : max($categoryMax[$cat], $riskIndex);
+
+                $daySpecies[$cat][$meta['name']] = [
+                    'risk_index' => $riskIndex,
+                    'risk' => PollenAggregator::riskLabel($riskIndex),
+                ];
             }
 
             // Skip unpublished forecast days (e.g. dayafter_to = "-1" on weekends).
@@ -258,7 +283,6 @@ class DwdPollenService
                 continue;
             }
 
-            $date = $baseDate->copy()->addDays($offset)->format('Y-m-d');
             $day = ['date' => $date];
 
             foreach (['grass', 'tree', 'weed'] as $cat) {
@@ -270,30 +294,19 @@ class DwdPollenService
             }
 
             $forecast[] = $day;
+            $speciesByDate[$date] = $daySpecies;
         }
 
-        $species = [
-            'tree' => [],
-            'grass' => [],
-            'weed' => [],
-        ];
+        if ($forecast === []) {
+            Log::warning('DWD pollen feed has no current or upcoming forecast days', [
+                'last_update' => $lastUpdate,
+            ]);
 
-        foreach (self::SPECIES_MAP as $dwdKey => $meta) {
-            $speciesData = $pollen[$dwdKey] ?? null;
-            if (! is_array($speciesData)) {
-                continue;
-            }
-
-            $idx = self::mapRiskCode($speciesData['today'] ?? null);
-            if ($idx === null) {
-                continue;
-            }
-
-            $species[$meta['category']][$meta['name']] = [
-                'risk_index' => $idx,
-                'risk' => PollenAggregator::riskLabel($idx),
-            ];
+            return null;
         }
+
+        $berlinTodayStr = $berlinToday->format('Y-m-d');
+        $species = $speciesByDate[$berlinTodayStr] ?? reset($speciesByDate);
 
         $partId = (int) ($entry['partregion_id'] ?? -1);
         $parentId = (int) ($entry['region_id'] ?? -1);
@@ -309,6 +322,7 @@ class DwdPollenService
             'last_update' => $lastUpdate,
             'forecast' => $forecast,
             'species' => $species,
+            'species_by_date' => $speciesByDate,
         ];
     }
 

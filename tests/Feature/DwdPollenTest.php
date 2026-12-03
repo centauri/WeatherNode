@@ -8,6 +8,7 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Services\Pollen\DwdPollenService;
 use App\Services\Pollen\PollenAggregator;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -21,6 +22,13 @@ class DwdPollenTest extends TestCase
     {
         parent::setUp();
         Cache::flush();
+        Carbon::setTestNow(Carbon::parse('2026-05-10T12:00:00+02:00'));
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
     }
 
     private function sampleDwdFeed(bool $weekendNoDayAfter = false): array
@@ -217,5 +225,51 @@ class DwdPollenTest extends TestCase
 
         $this->assertTrue((bool) Setting::getValue('pollen.dwd_enabled'));
         $this->assertSame(50, (int) Setting::getValue('pollen.dwd_region_id'));
+    }
+
+    public function test_pre_11am_berlin_shifts_yesterdays_tomorrow_slot_into_today_and_species(): void
+    {
+        // Next morning at 08:00 Berlin time — before DWD's 11:00 daily publish, so feed still has last_update = 2026-05-10
+        Carbon::setTestNow(Carbon::parse('2026-05-11T08:00:00+02:00'));
+
+        Http::fake([
+            'opendata.dwd.de/*' => Http::response($this->sampleDwdFeed(), 200),
+        ]);
+
+        Setting::setValue('pollen.openmeteo_enabled', false, 'boolean', 'pollen');
+        Setting::setValue('pollen.dwd_enabled', true, 'boolean', 'pollen');
+        Setting::setValue('pollen.dwd_region_id', 121, 'integer', 'pollen');
+
+        $data = app(PollenAggregator::class)->getData();
+        $this->assertNotNull($data);
+        // Yesterday (2026-05-10) must be dropped; first forecast day must be actual today (2026-05-11)
+        $this->assertCount(2, $data['forecast']);
+        $this->assertSame('2026-05-11', $data['forecast'][0]['date']);
+        $this->assertSame('2026-05-12', $data['forecast'][1]['date']);
+        // Region 121 had Graeser today='2-3' (3), tomorrow='3' (4), dayafter_to='2' (2) -> today must be 4!
+        $this->assertSame(4, $data['today']['grass']['risk_index']);
+        $this->assertSame(4, $data['species']['grass']['Grass']['risk_index']);
+        $this->assertSame(2, $data['species']['grass']['Rye']['risk_index']);
+    }
+
+    public function test_stale_dwd_feed_returns_null_and_aggregator_falls_back_to_openmeteo(): void
+    {
+        // 5 days after last_update -> all 3 DWD slots are in the past
+        Carbon::setTestNow(Carbon::parse('2026-05-15T12:00:00+02:00'));
+
+        Http::fake([
+            'opendata.dwd.de/*' => Http::response($this->sampleDwdFeed(), 200),
+            'air-quality-api.open-meteo.com/*' => Http::response($this->sampleOpenMeteoPayload(), 200),
+        ]);
+
+        $this->assertNull(app(DwdPollenService::class)->fetch(121));
+
+        Setting::setValue('pollen.openmeteo_enabled', true, 'boolean', 'pollen');
+        Setting::setValue('pollen.dwd_enabled', true, 'boolean', 'pollen');
+        Setting::setValue('pollen.dwd_region_id', 121, 'integer', 'pollen');
+
+        $data = app(PollenAggregator::class)->getData();
+        $this->assertNotNull($data);
+        $this->assertSame(['openmeteo'], $data['sources']);
     }
 }

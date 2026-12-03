@@ -135,11 +135,14 @@ class PollenAggregator
 
         // ── Species breakdown ──────────────────────────────────────────────
         // Ambee latest (best, has counts) > Google day[0] > DWD (8 official species)
+        $todayDate = $om['forecast'][0]['date'] ?? now('Europe/Berlin')->format('Y-m-d');
         $species = null;
         if ($ambeeLatest && !empty($ambeeLatest['species'])) {
             $species = $ambeeLatest['species'];
         } elseif ($google && !empty($google['forecast'][0]['species'])) {
             $species = $this->normaliseGoogleSpecies($google['forecast'][0]['species']);
+        } elseif ($dwd && !empty($dwd['species_by_date'][$todayDate])) {
+            $species = $dwd['species_by_date'][$todayDate];
         } elseif ($dwd && !empty($dwd['species'])) {
             $species = $dwd['species'];
         }
@@ -186,16 +189,21 @@ class PollenAggregator
             ];
         }
 
-        // DWD official regional risk (Germany)
-        if ($dwd && isset($dwd['forecast'][0][$cat])) {
-            $src   = $dwd['forecast'][0][$cat];
-            $count = $this->omCountForDay($om, 0, $cat);
-            return [
-                'risk_index' => $src['risk_index'],
-                'risk'       => $src['risk'],
-                'count'      => $count,
-                'color'      => self::RISK_COLORS[$src['risk_index']] ?? '#22c55e',
-            ];
+        // DWD official regional risk (Germany), matched by today's date so pre-11:00 CET
+        // feeds align yesterday's "tomorrow" slot to today.
+        if ($dwd && !empty($dwd['forecast'])) {
+            $todayDate = $om['forecast'][0]['date'] ?? now('Europe/Berlin')->format('Y-m-d');
+            $dwdDay = $this->findByDate($dwd['forecast'], $todayDate) ?? ($dwd['forecast'][0] ?? null);
+            if ($dwdDay && isset($dwdDay[$cat])) {
+                $src   = $dwdDay[$cat];
+                $count = $this->omCountForDay($om, 0, $cat);
+                return [
+                    'risk_index' => $src['risk_index'],
+                    'risk'       => $src['risk'],
+                    'count'      => $count,
+                    'color'      => self::RISK_COLORS[$src['risk_index']] ?? '#22c55e',
+                ];
+            }
         }
 
         // Open-Meteo calculated
