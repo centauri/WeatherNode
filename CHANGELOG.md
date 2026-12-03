@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ---
 
-## [Unreleased]
+## [2026.12.0] - 2026-12-04
 
 - Fix NASA GIBS satellite imagery showing white blocks over the map when `VIIRS_SNPP` tiles return 404. Replaced the broken opaque-white error tile with a transparent PNG, fixed the Leaflet `tileerror` handler, and added automatic fallback to `VIIRS_NOAA20` (True Color) and `MODIS_Aqua` (IR Night) before falling back to `TIME=default` (#179)
 - Add standalone DWD (Deutscher Wetterdienst) radar tab, additional radar card, and `DWD` radar / dashboard widget provider option (`radfilm_brd_akt.gif` / `rad_brd_akt.jpg`) alongside RainViewer, KNMI, and Buienradar (#107)
@@ -16,7 +16,7 @@ All notable changes to this project will be documented in this file.
 - New forecast source: KNMI HARMONIE via Open-Meteo, for stations in the KNMI Europe coverage area. No API key. The first ~60 hours are HARMONIE; later days are Open-Meteo's ECMWF IFS blend past that horizon (#77)
 - Fix AEMET forecasts failing when AEMET returns ISO-8859-15 encoded JSON payloads (#165)
 - Fix a setting changed in the admin keeping its old value for up to an hour in Docker. `php artisan` in the container now runs as the web server's user, and settings are read from the database, so a cache file the web server cannot delete can no longer hide the saved value (#120)
-- Security fix: the Docker image now runs PHP 8.4.28 and Laravel 12.75.0. This closes the critical Laravel login bypass CVE-2026-114509, where a non-text API token could be accepted. If you install by hand, run `composer install` after updating
+- Security fix: the Docker image now runs PHP 8.4.28 and Laravel 12.75.0. This closes the critical Laravel login bypass CVE-2026-114509, where a non-text API token could be accepted
 - New Layout choice under Menu on the public site: Standard, Compact (smaller spacing and type on every page) or Dashboard. Dashboard is a kiosk view for a TV or tablet: it hides the header, menus and footer, packs and scales the tiles to fill one screen (scrolling only when they would get too small to read), keeps the screen awake and has a Fullscreen button. Each device can untick tiles under Menu → Dashboard tiles to show fewer, bigger tiles, and Arrange tiles turns the view into a free grid where tiles can be dragged anywhere and resized. Open `/?layout=dashboard` on the device to start it. The station owner can set Standard or Compact as the default under Settings → Appearance
 - The station owner can save the arranged dashboard as the station layout from the public dashboard menu. Visitors who switch to Dashboard and have not arranged this browser see that layout. Settings → Appearance can hide it again. A second switch turns off rearranging, so every visitor sees the station layout. A visitor arrangement stays in that browser and replaces the station layout while rearranging is allowed
 - If you install by hand, run `composer install` and `php artisan migrate` after updating. Docker and the built-in updater run migrations for you
