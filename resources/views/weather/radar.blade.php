@@ -1331,7 +1331,10 @@ function precipForecast() {
             .replaceAll('{time}', ymd);
     }
 
+    let satelliteBadgeRequestId = 0;
+
     function updateSatelliteBadge(tileUrlTemplate) {
+        const requestId = ++satelliteBadgeRequestId;
         const sourceEl = document.getElementById('satellite-source-text');
         const timeEl = document.getElementById('satellite-time-text');
         if (!timeEl) return;
@@ -1359,6 +1362,7 @@ function precipForecast() {
 
                     fetch(sample, { method: 'HEAD' })
                         .then(res => {
+                            if (requestId !== satelliteBadgeRequestId || !res.ok) return;
                             const actual = res.headers.get('layer-time-actual') || res.headers.get('layer-time-request');
                             if (actual) timeEl.textContent = `UTC ${actual}`;
                         })
@@ -1393,6 +1397,7 @@ function precipForecast() {
                     .replaceAll('{x}', '2');
                 fetch(sample, { method: 'HEAD' })
                     .then(res => {
+                        if (requestId !== satelliteBadgeRequestId || !res.ok) return;
                         const actual = res.headers.get('layer-time-actual') || res.headers.get('layer-time-request');
                         if (actual) timeEl.textContent = `UTC ${actual}`;
                     })
@@ -1452,6 +1457,11 @@ function precipForecast() {
         // Keeps the configured primary layer (e.g. VIIRS SNPP) first, falling back to VIIRS NOAA-20 / MODIS Aqua
         // on the same date before falling back to TIME=default.
         const buildSatelliteFallbackUrls = (primaryUrl) => {
+            const isGibsEndpoint = primaryUrl.includes('gibs.earthdata.nasa.gov') || primaryUrl.includes('earthdata.nasa.gov');
+            if (!isGibsEndpoint) {
+                return [];
+            }
+
             const candidates = [];
             const pushUnique = (u) => {
                 if (u && u !== primaryUrl && !candidates.includes(u)) {
