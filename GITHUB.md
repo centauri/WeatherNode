@@ -75,6 +75,8 @@ docker exec weathernode php artisan db:seed
 docker exec -it weathernode php artisan admin:create
 ```
 
+`php artisan` runs as `www-data` even though `docker exec` starts as root, so those commands share the web server's cache files.
+
 ### Issue and PR templates
 
 - **`.github/ISSUE_TEMPLATE/`** — Bug report, feature request, and data source suggestion. Blank issues are allowed (`config.yml`).

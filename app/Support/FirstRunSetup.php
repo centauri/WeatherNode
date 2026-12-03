@@ -40,16 +40,11 @@ class FirstRunSetup
     /**
      * Read from the row, never through Setting::getValue.
      *
-     * getValue caches for an hour and clears that entry on write, which is
-     * right for settings but wrong for this one. In Docker every
-     * `docker exec php artisan ...` runs as root, and anything it reads leaves
-     * a root-owned file in the cache directory. php-fpm serves as www-data, so
-     * its Cache::forget on that key fails silently and it keeps reading the
-     * old value. A stuck flag here is either a wizard that will not go away or
-     * a notice that hides work still to do.
+     * A deploy runs cache:clear, and losing this halfway through setup would
+     * drop somebody back to a half-configured site. A stuck flag is either a
+     * wizard that will not go away or a notice that hides work still to do.
      *
-     * The cost is one indexed lookup on a tiny table, twice per admin page,
-     * against the dozens of settings reads that page already makes.
+     * The cost is one indexed lookup on a tiny table, twice per admin page.
      */
     public static function state(): string
     {

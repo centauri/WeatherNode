@@ -54,11 +54,14 @@ Run commands from the repository root (the folder containing `docker-compose.yml
   On startup, the `app` container now:
    - normalizes mounted volume permissions for `storage/`, `bootstrap/cache`, and the SQLite directory
    - runs `php artisan migrate --force` (default on every start)
-   - runs first-run bootstrap once (`storage:link`, `db:seed`, optional `admin:create` via env)
+   - runs first-run bootstrap once (`db:seed`, optional `admin:create` via env)
+   - links `public/storage` on every start
 
   If no user exists yet and you did not set `ADMIN_*` env values, open `/setup/admin` once to create the first admin account.
 
   Either way, the first login opens a short setup that asks where the station is and where its readings come from. Nothing in the image knows about any particular place, so answer that before judging what the weather pages show.
+
+  `php artisan` inside the container runs as `www-data`, including `docker exec` and `docker compose exec`. The web server is that same user. When artisan ran as root it left cache files the web server could not update, and a setting saved in the admin could keep its old value for an hour.
 
 3. **Optional: initial weather data**
    ```bash
