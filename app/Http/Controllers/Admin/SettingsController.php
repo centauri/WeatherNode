@@ -20,6 +20,8 @@ use App\Services\OpenData\OpenDataProviderRegistry;
 use App\Services\Pollen\DwdPollenService;
 use App\Services\Radar\RadarFutureFramesService;
 use App\Services\Tide\TideServiceFactory;
+use App\Services\Forecast\AemetService;
+use App\Services\Forecast\EnvironmentCanadaService;
 use App\Services\Forecast\KnmiHarmonieService;
 use App\Support\AviationScene;
 use App\Support\CustomTheme;
@@ -518,13 +520,28 @@ class SettingsController extends Controller
             $settings = $settings->sortBy('key');
         }
 
+        $disabledSelectOptions = [];
+
         if ($group === 'forecast') {
-            $settings = $settings->map(function (Setting $setting) {
+            $regionalSources = $this->regionalForecastSources();
+
+            $settings = $settings->map(function (Setting $setting) use (&$disabledSelectOptions, $regionalSources) {
                 if ($setting->key !== 'forecast.default_source') {
                     return $setting;
                 }
 
-                $setting->options = $this->forecastSourceOptionsForStation((string) ($setting->options ?? ''), (string) $setting->value);
+                $setting->options = $this->forecastSourceOptionsForStation((string) ($setting->options ?? ''), $regionalSources);
+
+                $disabled = [];
+                foreach ($regionalSources as $sourceKey => $info) {
+                    if (! $info['covers'] && (string) $setting->value !== $sourceKey) {
+                        $disabled[] = $sourceKey;
+                    }
+                }
+
+                if ($disabled !== []) {
+                    $disabledSelectOptions[$setting->key] = $disabled;
+                }
 
                 return $setting;
             });
@@ -558,6 +575,7 @@ class SettingsController extends Controller
             'schedulerTasks' => $schedulerTasks,
             'timezones' => $timezones,
             'radarFutureFrameProviders' => $radarFutureFrameProviders,
+            'disabledSelectOptions' => $disabledSelectOptions,
             'ecowitt' => $group === 'ecowitt' ? EcowittSettingsController::pageData() : null,
             'netatmo' => $group === 'netatmo' ? NetatmoSettingsController::pageData() : null,
         ]);
@@ -764,13 +782,20 @@ class SettingsController extends Controller
             );
         }
 
-        if ($group === 'forecast'
-            && $request->input('forecast_default_source') === 'fct_knmi_block.php'
-            && Setting::getValue('forecast.default_source') !== 'fct_knmi_block.php'
-            && ! KnmiHarmonieService::coversStation()) {
-            throw ValidationException::withMessages([
-                'forecast_default_source' => __('KNMI HARMONIE is only available for stations inside the KNMI Europe coverage area.'),
-            ]);
+        if ($group === 'forecast') {
+            $requestedSource = (string) $request->input('forecast_default_source', '');
+            $regionalSources = $this->regionalForecastSources();
+
+            if (isset($regionalSources[$requestedSource])
+                && Setting::getValue('forecast.default_source') !== $requestedSource
+                && ! $regionalSources[$requestedSource]['covers']) {
+                throw ValidationException::withMessages([
+                    'forecast_default_source' => __(':source is only available for stations inside the :region coverage area.', [
+                        'source' => $regionalSources[$requestedSource]['label'],
+                        'region' => $regionalSources[$requestedSource]['region'],
+                    ]),
+                ]);
+            }
         }
 
         if ($group === 'radar') {
@@ -939,26 +964,49 @@ class SettingsController extends Controller
     }
 
     /**
-     * KNMI HARMONIE only covers the KNMI Europe model domain. Hide it outside
-     * that area, unless the station already has it selected so the current
-     * value stays visible (and clearly marked) until they change it.
+     * Forecast sources whose coverage is geographically restricted.
+     *
+     * @return array<string, array{covers: bool, label: string, region: string}>
      */
-    private function forecastSourceOptionsForStation(string $options, string $current): string
+    private function regionalForecastSources(): array
     {
-        if (KnmiHarmonieService::coversStation()) {
-            return $options;
-        }
+        return [
+            'fct_knmi_block.php' => [
+                'covers' => KnmiHarmonieService::coversStation(),
+                'label' => 'KNMI HARMONIE',
+                'region' => 'KNMI Europe',
+            ],
+            'fct_ec_block.php' => [
+                'covers' => EnvironmentCanadaService::coversStation(),
+                'label' => 'Environment Canada',
+                'region' => 'Canada',
+            ],
+            'fct_aemet_block.php' => [
+                'covers' => AemetService::coversStation(),
+                'label' => 'AEMET',
+                'region' => 'Spain',
+            ],
+        ];
+    }
 
+    /**
+     * Keep geographically restricted forecast sources visible outside their
+     * coverage area with a notice (and disabled in the select unless already
+     * selected) so admins understand why they are unavailable.
+     *
+     * @param  array<string, array{covers: bool, label: string, region: string}>  $regionalSources
+     */
+    private function forecastSourceOptionsForStation(string $options, array $regionalSources): string
+    {
         $pairs = [];
         foreach (array_map('trim', explode(',', $options)) as $pair) {
             if ($pair === '') {
                 continue;
             }
 
-            if (str_starts_with($pair, 'fct_knmi_block.php:')) {
-                if ($current === 'fct_knmi_block.php') {
-                    $pairs[] = $pair.' (outside station coverage)';
-                }
+            $key = explode(':', $pair, 2)[0];
+            if (isset($regionalSources[$key]) && ! $regionalSources[$key]['covers']) {
+                $pairs[] = $pair.' (outside station coverage)';
 
                 continue;
             }

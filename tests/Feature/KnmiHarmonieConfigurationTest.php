@@ -44,11 +44,17 @@ class KnmiHarmonieConfigurationTest extends TestCase
         Setting::setValue('station.latitude', '52.51', 'float', 'station');
         Setting::setValue('station.longitude', '4.70', 'float', 'station');
 
-        $this->actingAs($this->admin())
+        $response = $this->actingAs($this->admin())
             ->get('/admin/settings/forecast')
             ->assertOk()
             ->assertSee('fct_knmi_block.php', false)
-            ->assertSee('KNMI HARMONIE via Open-Meteo');
+            ->assertSee('KNMI HARMONIE via Open-Meteo')
+            ->assertDontSee('KNMI HARMONIE via Open-Meteo (outside station coverage)');
+
+        $this->assertDoesNotMatchRegularExpression(
+            '/<option[^>]*value="fct_knmi_block\.php"[^>]*disabled/i',
+            $response->getContent()
+        );
     }
 
     public function test_an_admin_can_select_knmi_and_it_is_the_service_that_answers(): void
@@ -65,16 +71,22 @@ class KnmiHarmonieConfigurationTest extends TestCase
         $this->assertInstanceOf(KnmiHarmonieService::class, ForecastServiceFactory::make());
     }
 
-    public function test_a_station_outside_the_domain_does_not_see_the_option(): void
+    public function test_a_station_outside_the_domain_sees_the_option_greyed_out_and_disabled(): void
     {
         $this->seed(SettingsSeeder::class);
         Setting::setValue('station.latitude', '40.71', 'float', 'station');
         Setting::setValue('station.longitude', '-74.01', 'float', 'station');
 
-        $this->actingAs($this->admin())
+        $response = $this->actingAs($this->admin())
             ->get('/admin/settings/forecast')
             ->assertOk()
-            ->assertDontSee('fct_knmi_block.php', false);
+            ->assertSee('fct_knmi_block.php', false)
+            ->assertSee('KNMI HARMONIE via Open-Meteo (outside station coverage)');
+
+        $this->assertMatchesRegularExpression(
+            '/<option[^>]*value="fct_knmi_block\.php"[^>]*disabled/i',
+            $response->getContent()
+        );
     }
 
     public function test_selecting_knmi_from_outside_the_domain_is_rejected(): void
@@ -101,11 +113,17 @@ class KnmiHarmonieConfigurationTest extends TestCase
 
         $admin = $this->admin();
 
-        $this->actingAs($admin)
+        $response = $this->actingAs($admin)
             ->get('/admin/settings/forecast')
             ->assertOk()
             ->assertSee('fct_knmi_block.php', false)
             ->assertSee('outside station coverage');
+
+        // Keep the existing selection enabled so saving other fields preserves it.
+        $this->assertDoesNotMatchRegularExpression(
+            '/<option[^>]*value="fct_knmi_block\.php"[^>]*disabled/i',
+            $response->getContent()
+        );
 
         // Saving sky_source while leaving the existing KNMI selection untouched succeeds.
         $this->actingAs($admin)
@@ -120,7 +138,7 @@ class KnmiHarmonieConfigurationTest extends TestCase
         $this->assertSame('ccn_noaa_block.php', Setting::getValue('forecast.sky_source'));
         $this->assertSame('fct_knmi_block.php', Setting::getValue('forecast.default_source'));
 
-        // Once replaced with a supported source, KNMI is hidden and rejected.
+        // Once replaced with a supported source, KNMI becomes disabled and rejected.
         $this->actingAs($admin)
             ->post('/admin/settings/forecast', [
                 'forecast_default_source' => 'fct_yrno_block.php',
@@ -129,10 +147,16 @@ class KnmiHarmonieConfigurationTest extends TestCase
             ->assertRedirect('/admin/settings/forecast')
             ->assertSessionHasNoErrors();
 
-        $this->actingAs($admin)
+        $afterReplace = $this->actingAs($admin)
             ->get('/admin/settings/forecast')
             ->assertOk()
-            ->assertDontSee('fct_knmi_block.php', false);
+            ->assertSee('fct_knmi_block.php', false)
+            ->assertSee('outside station coverage');
+
+        $this->assertMatchesRegularExpression(
+            '/<option[^>]*value="fct_knmi_block\.php"[^>]*disabled/i',
+            $afterReplace->getContent()
+        );
     }
 
     public function test_forecast_api_attributes_days_past_the_harmonie_horizon_to_the_open_meteo_blend(): void

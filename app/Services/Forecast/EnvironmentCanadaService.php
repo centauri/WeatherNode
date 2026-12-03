@@ -21,6 +21,28 @@ class EnvironmentCanadaService implements ForecastServiceInterface
     }
 
     /**
+     * Whether the station sits inside Canada (including the High Arctic and
+     * Southern Ontario, while excluding US latitudes south of the 49th parallel
+     * west of Lake of the Woods).
+     */
+    public static function coversStation(?float $latitude = null, ?float $longitude = null): bool
+    {
+        $latitude ??= Setting::latitude();
+        $longitude ??= Setting::longitude();
+
+        if ($longitude < -141.1 || $longitude > -52.5 || $latitude > 83.5) {
+            return false;
+        }
+
+        // West of -95°W the Canadian border follows ~49°N (Vancouver Island dips to ~48.3°N).
+        if ($longitude < -95.0) {
+            return $latitude >= 48.0;
+        }
+
+        return $latitude >= 41.6;
+    }
+
+    /**
      * Fetch weather forecast from Environment Canada
      * Note: Environment Canada uses city codes, so we need to find the nearest city
      */
