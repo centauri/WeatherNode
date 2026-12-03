@@ -5,9 +5,12 @@
 @section('content')
 @php
     use App\Models\Setting;
+    use App\Services\Pollen\DwdPollenService;
     $s = $settings->keyBy('key');
 
     $openMeteoEnabled = (bool) ($s->get('pollen.openmeteo_enabled')?->getCastedValue() ?? true);
+    $dwdEnabled       = (bool) ($s->get('pollen.dwd_enabled')?->getCastedValue() ?? false);
+    $dwdRegionId      = (int)  ($s->get('pollen.dwd_region_id')?->getCastedValue() ?? 121);
     $googleEnabled    = (bool) ($s->get('pollen.google_enabled')?->getCastedValue() ?? false);
     $ambeeEnabled     = (bool) ($s->get('pollen.ambee_enabled')?->getCastedValue() ?? false);
     $cacheMinutes     = (int)  ($s->get('pollen.cache_minutes')?->getCastedValue() ?? 60);
@@ -79,6 +82,53 @@
                     <p class="text-xs text-gray-400">{{ __('Provides raw pollen counts (grains/m³) and risk classification. Recommended as always-on baseline.') }}</p>
                 </div>
             </label>
+        </div>
+
+        {{-- ── DWD Pollen (Germany — free, no key) ─────────────────────── --}}
+        <div class="bg-gray-800/50 rounded-xl border border-gray-700 p-6">
+            <div class="flex items-start justify-between mb-2">
+                <div>
+                    <h2 class="text-lg font-semibold text-white flex items-center gap-2">
+                        <span class="px-2 py-0.5 bg-emerald-900/60 text-emerald-400 text-xs rounded font-mono uppercase">Free</span>
+                        {{ __('DWD Pollen (Germany)') }}
+                    </h2>
+                    <p class="text-sm text-gray-400 mt-1">
+                        {{ __('Official German Pollenflug-Gefahrenindex from Deutscher Wetterdienst (27 regions, 8 species: birch, alder, ash, hazel, grass, rye, mugwort, ragweed; today + next 2 days) — no API key required.') }}
+                        <a href="https://opendata.dwd.de/climate_environment/health/alerts/s31fg.json" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:underline ml-1">{{ __('Open Data Feed') }} ↗</a>
+                    </p>
+                </div>
+            </div>
+
+            <div class="space-y-4 mt-4">
+                <label class="flex items-center gap-4 cursor-pointer">
+                    <input type="hidden" name="pollen_dwd_enabled" value="0">
+                    <div class="relative">
+                        <input type="checkbox" name="pollen_dwd_enabled" value="1" id="pollen_dwd_enabled"
+                               {{ $dwdEnabled ? 'checked' : '' }}
+                               class="sr-only peer"
+                               onchange="toggleSection('dwd-region-section', this.checked)">
+                        <div class="w-11 h-6 bg-gray-600 peer-checked:bg-emerald-600 rounded-full transition-colors peer-focus:ring-2 peer-focus:ring-emerald-400"></div>
+                        <div class="absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform peer-checked:translate-x-5"></div>
+                    </div>
+                    <div>
+                        <p class="font-medium text-white">{{ __('Enable DWD Pollen') }}</p>
+                        <p class="text-xs text-gray-400">{{ __('Overrides Open-Meteo risk levels for days 0–2 and adds the 8-species breakdown for German stations.') }}</p>
+                    </div>
+                </label>
+
+                <div id="dwd-region-section" class="{{ $dwdEnabled ? '' : 'hidden' }} space-y-3">
+                    <div>
+                        <label for="pollen_dwd_region_id" class="block text-sm font-medium text-gray-300 mb-1">{{ __('DWD Pollen Region') }}</label>
+                        <select name="pollen_dwd_region_id" id="pollen_dwd_region_id"
+                                class="w-full bg-gray-900 border border-gray-600 text-white text-sm rounded-lg px-3 py-2 focus:ring-emerald-500 focus:border-emerald-500">
+                            @foreach(DwdPollenService::REGIONS as $id => $label)
+                                <option value="{{ $id }}" {{ $dwdRegionId === $id ? 'selected' : '' }}>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                        <p class="text-xs text-gray-500 mt-1">{{ __('Select the DWD forecast region matching your weather station.') }}</p>
+                    </div>
+                </div>
+            </div>
         </div>
 
         {{-- ── Google Pollen API ────────────────────────────────────────── --}}
@@ -206,25 +256,27 @@
                         <tr class="text-gray-400 border-b border-gray-700">
                             <th class="py-2 pr-4">{{ __('Feature') }}</th>
                             <th class="py-2 px-4 text-green-400">Open-Meteo</th>
+                            <th class="py-2 px-4 text-emerald-400">DWD</th>
                             <th class="py-2 px-4 text-blue-400">Google</th>
                             <th class="py-2 px-4 text-amber-400">Ambee</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-700/50">
                         @foreach([
-                            ['Feature', 'Cost',                    'Free',          'Free tier / paid', 'Paid'],
-                            ['Feature', 'Coverage',                'Global',        'Global',            'Global (no S.Am.)'],
-                            ['Feature', 'Plant types',             '6 species',     '3 categories + plants', '3 categories + species'],
-                            ['Feature', 'Risk levels',             'Calculated',    'UPI 0–5',           'Low–Very High'],
-                            ['Feature', 'Raw counts',              'grains/m³ ✓',   '–',                 'count ✓'],
-                            ['Feature', 'Species breakdown',       '–',             'Plant names ✓',     'Full ✓'],
-                            ['Feature', 'Health advice',           '–',             '✓',                 '–'],
-                            ['Feature', 'Forecast days',           '5 days',        '5 days',            '5 days'],
-                            ['Feature', 'Update frequency',        'Hourly',        'Daily',             'Hourly'],
-                        ] as [$_, $feature, $om, $gg, $am])
+                            ['Feature', 'Cost',                    'Free',          'Free',              'Free tier / paid', 'Paid'],
+                            ['Feature', 'Coverage',                'Global',        'Germany (27 reg.)', 'Global',            'Global (no S.Am.)'],
+                            ['Feature', 'Plant types',             '6 species',     '8 species',         '3 categories + plants', '3 categories + species'],
+                            ['Feature', 'Risk levels',             'Calculated',    'Official 0–3',      'UPI 0–5',           'Low–Very High'],
+                            ['Feature', 'Raw counts',              'grains/m³ ✓',   '–',                 '–',                 'count ✓'],
+                            ['Feature', 'Species breakdown',       '–',             '8 species ✓',       'Plant names ✓',     'Full ✓'],
+                            ['Feature', 'Health advice',           '–',             '–',                 '✓',                 '–'],
+                            ['Feature', 'Forecast days',           '5 days',        'Up to 3 days',      '5 days',            '5 days'],
+                            ['Feature', 'Update frequency',        'Hourly',        'Daily (11:00 CET)', 'Daily',             'Hourly'],
+                        ] as [$_, $feature, $om, $dwd, $gg, $am])
                         <tr class="text-gray-300">
                             <td class="py-2 pr-4 text-gray-400">{{ $feature }}</td>
                             <td class="py-2 px-4">{{ $om }}</td>
+                            <td class="py-2 px-4">{{ $dwd }}</td>
                             <td class="py-2 px-4">{{ $gg }}</td>
                             <td class="py-2 px-4">{{ $am }}</td>
                         </tr>
@@ -233,7 +285,7 @@
                 </table>
             </div>
             <p class="text-xs text-gray-500 mt-3">
-                {{ __('When multiple sources are enabled, the highest-priority source wins for risk levels: Ambee > Google > Open-Meteo.') }}
+                {{ __('When multiple sources are enabled, the highest-priority source wins for risk levels: Ambee > Google > DWD > Open-Meteo.') }}
             </p>
         </div>
 

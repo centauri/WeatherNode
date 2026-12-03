@@ -217,6 +217,7 @@ class SystemReadiness extends Command
                 'max_age_minutes' => 80,
                 'schedule_interval_minutes' => 60,
                 'enabled' => $this->settingBool('pollen.openmeteo_enabled', true)
+                    || $this->settingBool('pollen.dwd_enabled', false)
                     || $this->settingBool('pollen.google_enabled', false)
                     || $this->settingBool('pollen.ambee_enabled', false),
             ],

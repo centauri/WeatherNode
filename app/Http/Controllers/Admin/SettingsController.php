@@ -15,6 +15,7 @@ use App\Services\Mail\MailConfigService;
 use App\Services\Nlg\NlgProviderModelDiscovery;
 use App\Services\OpenData\KnmiWmsConfig;
 use App\Services\OpenData\OpenDataProviderRegistry;
+use App\Services\Pollen\DwdPollenService;
 use App\Services\Radar\RadarFutureFramesService;
 use App\Services\Tide\TideServiceFactory;
 use App\Services\Forecast\KnmiHarmonieService;
@@ -2642,6 +2643,7 @@ class SettingsController extends Controller
                 'schedule' => 'Hourly',
                 'description' => 'Refresh pollen forecast and risk categories.',
                 'enabled' => (bool) Setting::getValue('pollen.openmeteo_enabled', true)
+                    || (bool) Setting::getValue('pollen.dwd_enabled', false)
                     || (bool) Setting::getValue('pollen.google_enabled', false)
                     || (bool) Setting::getValue('pollen.ambee_enabled', false),
                 'log' => storage_path('logs/poll-pollen.log'),
@@ -3185,7 +3187,15 @@ class SettingsController extends Controller
      */
     private function updatePollenSettings(Request $request): void
     {
+        $request->validate([
+            'pollen_dwd_region_id' => ['nullable', 'integer', Rule::in(array_keys(DwdPollenService::REGIONS))],
+        ]);
+
         Setting::setValue('pollen.openmeteo_enabled', $request->input('pollen_openmeteo_enabled') === '1', 'boolean', 'pollen');
+        Setting::setValue('pollen.dwd_enabled', $request->input('pollen_dwd_enabled') === '1', 'boolean', 'pollen');
+        if ($request->filled('pollen_dwd_region_id')) {
+            Setting::setValue('pollen.dwd_region_id', (int) $request->input('pollen_dwd_region_id'), 'integer', 'pollen');
+        }
         Setting::setValue('pollen.google_enabled', $request->input('pollen_google_enabled') === '1', 'boolean', 'pollen');
         Setting::setValue('pollen.ambee_enabled', $request->input('pollen_ambee_enabled') === '1', 'boolean', 'pollen');
         Setting::setValue('pollen.cache_minutes', (int) $request->input('pollen_cache_minutes', 60), 'integer', 'pollen');
@@ -3196,6 +3206,9 @@ class SettingsController extends Controller
         if ($request->filled('pollen_ambee_api_key')) {
             Setting::setValue('pollen.ambee_api_key', $request->input('pollen_ambee_api_key'), 'encrypted', 'pollen');
         }
+
+        Cache::forget('pollen_forecast');
+        Cache::forget(DwdPollenService::FEED_CACHE_KEY);
     }
 
     /**

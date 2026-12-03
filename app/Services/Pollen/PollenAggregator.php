@@ -10,21 +10,21 @@ use Illuminate\Support\Facades\Log;
  * Merges pollen data from all enabled sources into a single normalised structure.
  *
  * Priority for risk levels (highest quality first):
- *   Ambee (count + risk + species) > Google (risk + plant names) > Open-Meteo (count → calculated risk)
+ *   Ambee (count + risk + species) > Google (risk + plant names) > DWD (official German regional risk + 8 species) > Open-Meteo (count → calculated risk)
  *
  * Priority for raw counts:
  *   Ambee > Open-Meteo
  *
- * Priority for 5-day forecast risk levels:
- *   Google > Open-Meteo (calculated)
+ * Priority for forecast risk levels:
+ *   Google > Ambee > DWD (days 0–2) > Open-Meteo (calculated, 5 days)
  *
  * Output shape:
  * [
  *   'today'   => ['grass' => [...], 'tree' => [...], 'weed' => [...], 'overall_risk' => ..., 'overall_risk_index' => ..., 'overall_color' => ...],
- *   'forecast' => [ ['date'=>..., 'date_label'=>..., 'grass'=>[risk_index,color], ...], ... ],  // 5 days
+ *   'forecast' => [ ['date'=>..., 'date_label'=>..., 'grass'=>[risk_index,color], ...], ... ],  // up to 5 days
  *   'species'  => ['tree'=>[...], 'grass'=>[...], 'weed'=>[...]] | null,
  *   'health_recommendations' => [...] | [],
- *   'sources'  => ['openmeteo'],
+ *   'sources'  => ['openmeteo', 'dwd'],
  *   'updated_at' => '...',
  * ]
  */
@@ -50,6 +50,7 @@ class PollenAggregator
         private readonly OpenMeteoPollenService $openMeteo,
         private readonly GooglePollenService    $google,
         private readonly AmbeePollenService     $ambee,
+        private readonly DwdPollenService       $dwd,
     ) {}
 
     public function getData(): ?array
@@ -61,10 +62,17 @@ class PollenAggregator
         $googleData    = null;
         $ambeeData     = null;
         $ambeeLatest   = null;
+        $dwdData       = null;
 
-        // Open-Meteo: always attempt (free, no key)
+        // Open-Meteo: always attempt when enabled (free, no key)
         if ((bool) Setting::getValue('pollen.openmeteo_enabled', true)) {
             $openMeteoData = $this->openMeteo->fetch($lat, $lon, 5);
+        }
+
+        // DWD Pollen (free, no key, Germany — 27 regions)
+        if ((bool) Setting::getValue('pollen.dwd_enabled', false)) {
+            $regionId = (int) Setting::getValue('pollen.dwd_region_id', 121);
+            $dwdData  = $this->dwd->fetch($regionId);
         }
 
         // Google Pollen API (optional)
@@ -85,27 +93,28 @@ class PollenAggregator
         }
 
         // At least one source must have returned data
-        if (!$openMeteoData && !$googleData && !$ambeeData) {
+        if (!$openMeteoData && !$dwdData && !$googleData && !$ambeeData && !$ambeeLatest) {
             Log::warning('PollenAggregator: no data from any source');
             return null;
         }
 
-        return $this->merge($openMeteoData, $googleData, $ambeeData, $ambeeLatest);
+        return $this->merge($openMeteoData, $googleData, $ambeeData, $ambeeLatest, $dwdData);
     }
 
-    private function merge(?array $om, ?array $google, ?array $ambee, ?array $ambeeLatest): array
+    private function merge(?array $om, ?array $google, ?array $ambee, ?array $ambeeLatest, ?array $dwd = null): array
     {
         $sources = [];
-        if ($om)          $sources[] = 'openmeteo';
-        if ($google)      $sources[] = 'google';
+        if ($om)                    $sources[] = 'openmeteo';
+        if ($dwd)                   $sources[] = 'dwd';
+        if ($google)                $sources[] = 'google';
         if ($ambeeLatest || $ambee) $sources[] = 'ambee';
 
         // ── Today ──────────────────────────────────────────────────────────
-        // Source priority for today's risk: Ambee latest > Google day[0] > Open-Meteo day[0]
+        // Source priority for today's risk: Ambee latest > Google day[0] > DWD day[0] > Open-Meteo day[0]
         $todayRaw = [
-            'grass' => $this->todayCategory('grass', $om, $google, $ambeeLatest),
-            'tree'  => $this->todayCategory('tree',  $om, $google, $ambeeLatest),
-            'weed'  => $this->todayCategory('weed',  $om, $google, $ambeeLatest),
+            'grass' => $this->todayCategory('grass', $om, $google, $ambeeLatest, $dwd),
+            'tree'  => $this->todayCategory('tree',  $om, $google, $ambeeLatest, $dwd),
+            'weed'  => $this->todayCategory('weed',  $om, $google, $ambeeLatest, $dwd),
         ];
 
         $overallIndex = max(
@@ -120,17 +129,19 @@ class PollenAggregator
             'overall_color'      => self::RISK_COLORS[$overallIndex] ?? '#22c55e',
         ]);
 
-        // ── 5-day forecast ─────────────────────────────────────────────────
-        // Source priority for forecast risk: Google > Ambee forecast > Open-Meteo
-        $forecast = $this->buildForecast($om, $google, $ambee);
+        // ── Up to 5-day forecast ───────────────────────────────────────────
+        // Source priority for forecast risk: Google > Ambee forecast > DWD (days 0–2) > Open-Meteo
+        $forecast = $this->buildForecast($om, $google, $ambee, $dwd);
 
         // ── Species breakdown ──────────────────────────────────────────────
-        // Ambee latest (best, has counts) > Google day[0]
+        // Ambee latest (best, has counts) > Google day[0] > DWD (8 official species)
         $species = null;
         if ($ambeeLatest && !empty($ambeeLatest['species'])) {
             $species = $ambeeLatest['species'];
         } elseif ($google && !empty($google['forecast'][0]['species'])) {
             $species = $this->normaliseGoogleSpecies($google['forecast'][0]['species']);
+        } elseif ($dwd && !empty($dwd['species'])) {
+            $species = $dwd['species'];
         }
 
         // ── Health recommendations ─────────────────────────────────────────
@@ -149,7 +160,7 @@ class PollenAggregator
         ];
     }
 
-    private function todayCategory(string $cat, ?array $om, ?array $google, ?array $ambeeLatest): array
+    private function todayCategory(string $cat, ?array $om, ?array $google, ?array $ambeeLatest, ?array $dwd = null): array
     {
         // Ambee latest is the highest quality source for today
         if ($ambeeLatest && isset($ambeeLatest[$cat])) {
@@ -175,6 +186,18 @@ class PollenAggregator
             ];
         }
 
+        // DWD official regional risk (Germany)
+        if ($dwd && isset($dwd['forecast'][0][$cat])) {
+            $src   = $dwd['forecast'][0][$cat];
+            $count = $this->omCountForDay($om, 0, $cat);
+            return [
+                'risk_index' => $src['risk_index'],
+                'risk'       => $src['risk'],
+                'count'      => $count,
+                'color'      => self::RISK_COLORS[$src['risk_index']] ?? '#22c55e',
+            ];
+        }
+
         // Open-Meteo calculated
         if ($om && isset($om['forecast'][0][$cat])) {
             $src = $om['forecast'][0][$cat];
@@ -189,7 +212,7 @@ class PollenAggregator
         return ['risk_index' => 0, 'risk' => 'None', 'count' => null, 'color' => self::RISK_COLORS[0]];
     }
 
-    private function buildForecast(?array $om, ?array $google, ?array $ambee): array
+    private function buildForecast(?array $om, ?array $google, ?array $ambee, ?array $dwd = null): array
     {
         // Determine the date range from whatever source has data
         $dates = [];
@@ -205,6 +228,10 @@ class PollenAggregator
             foreach ($ambee['forecast'] as $d) {
                 $dates[] = $d['date'];
             }
+        } elseif ($dwd) {
+            foreach ($dwd['forecast'] as $d) {
+                $dates[] = $d['date'];
+            }
         }
 
         $dates = array_slice(array_unique($dates), 0, 5);
@@ -214,29 +241,40 @@ class PollenAggregator
             $day = ['date' => $date, 'date_label' => $this->dateLabel($date, $i)];
 
             foreach (['grass', 'tree', 'weed'] as $cat) {
-                $riskIndex = 0;
-                $count     = null;
+                $riskIndex    = 0;
+                $riskResolved = false;
+                $count        = null;
 
-                // Priority for forecast risk: Google > Ambee > Open-Meteo
+                // Priority for forecast risk: Google > Ambee > DWD > Open-Meteo
                 if ($google) {
                     $gDay = $this->findByDate($google['forecast'], $date);
                     if ($gDay && isset($gDay[$cat])) {
-                        $riskIndex = $gDay[$cat]['risk_index'];
+                        $riskIndex    = $gDay[$cat]['risk_index'];
+                        $riskResolved = true;
                     }
                 }
 
-                if ($riskIndex === 0 && $ambee) {
+                if (!$riskResolved && $ambee) {
                     $aDay = $this->findByDate($ambee['forecast'], $date);
                     if ($aDay && isset($aDay[$cat])) {
-                        $riskIndex = $aDay[$cat]['risk_index'];
-                        $count     = $aDay[$cat]['count'] ?? null;
+                        $riskIndex    = $aDay[$cat]['risk_index'];
+                        $riskResolved = true;
+                        $count        = $aDay[$cat]['count'] ?? null;
+                    }
+                }
+
+                if (!$riskResolved && $dwd) {
+                    $dwdDay = $this->findByDate($dwd['forecast'], $date);
+                    if ($dwdDay && isset($dwdDay[$cat])) {
+                        $riskIndex    = $dwdDay[$cat]['risk_index'];
+                        $riskResolved = true;
                     }
                 }
 
                 if ($om) {
-                    $omDay = $om['forecast'][$i] ?? null;
+                    $omDay = $this->findByDate($om['forecast'], $date) ?? ($om['forecast'][$i] ?? null);
                     if ($omDay) {
-                        if ($riskIndex === 0 && isset($omDay[$cat])) {
+                        if (!$riskResolved && isset($omDay[$cat])) {
                             $riskIndex = $omDay[$cat]['risk_index'];
                         }
                         if ($count === null && isset($omDay[$cat]['count'])) {
