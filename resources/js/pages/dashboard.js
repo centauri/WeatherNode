@@ -1308,6 +1308,8 @@ function weatherDashboard() {
                 _radarObserver: null,
                 _radarMap: null,
                 _radarLayer: null,
+                _radarFrameLayers: {},
+                _radarActiveFrameLayerIndex: null,
                 _radarFrames: [],
                 _radarCurrentFrameIndex: 0,
                 _radarAnimationInterval: null,
@@ -1320,6 +1322,7 @@ function weatherDashboard() {
                 _radarPendingLayer: null,
                 _radarSwapToken: 0,
                 radarFrameTimeLabel: '',
+                radarFrameProviderLabel: '',
                 radarZoomLevel: null,
                 _radarZoomListener: null,
                 _visibilityListener: null,
@@ -2446,6 +2449,9 @@ function weatherDashboard() {
                     const configuredZoom = Number(cfg.rainviewerZoom || 7);
                     const clampedZoom = Math.min(Math.max(configuredZoom || 7, 0), RADAR_MAX_ZOOM);
                     const useProxy = Boolean(cfg.radarUseProxy);
+                    const frameDelay = Math.max(250, Number(cfg.rainviewerFrameDelay || 1000));
+                    const fadeMs = Math.min(400, Math.max(150, Math.round(frameDelay * 0.45)));
+                    radarMapWidget.style.setProperty('--radar-fade-ms', `${fadeMs}ms`);
 
                     this._radarMap = L.map(radarMapWidget, {
                         center: [stationLat, stationLon],
@@ -2568,6 +2574,7 @@ function weatherDashboard() {
                         this._radarFrames = filteredFutureFrames.length > 0
                             ? [...taggedRainviewerFrames, ...filteredFutureFrames]
                             : taggedRainviewerFrames;
+                        this.clearRadarFrameLayers();
                         this._radarHost = useProxy
                             ? (data?.data?.host || '/api/radar/tile')
                             : (data?.data?.host || 'https://tilecache.rainviewer.com');
@@ -2747,29 +2754,30 @@ function weatherDashboard() {
                     return 0;
                 },
 
-                showRadarFrame(index) {
-                    if (!this._radarMap || !this._radarFrames.length || !window.L) {
-                        return;
-                    }
-
-                    const useProxy = Boolean(cfg.radarUseProxy);
-                    const frameIndex = index % this._radarFrames.length;
-                    const frame = this._radarFrames[frameIndex];
-                    const isFutureProviderFrame = frame?.source === 'future_provider';
-                    if (!isFutureProviderFrame && !frame?.path) return;
-
-                    this.radarFrameTimeLabel = this.formatRadarFrameTimeLabel(frame);
-
-                    if (this._radarPendingLayer) {
-                        this._radarPendingLayer.off();
-                        if (this._radarMap.hasLayer(this._radarPendingLayer)) {
-                            this._radarMap.removeLayer(this._radarPendingLayer);
+                getRadarFrameProviderLabel(frame) {
+                    if (frame?.source === 'future_provider') {
+                        const attribution = typeof frame.attribution === 'string' ? frame.attribution.trim() : '';
+                        if (attribution) {
+                            return attribution;
                         }
-                        this._radarPendingLayer = null;
+
+                        const provider = String(frame.provider || '').toLowerCase();
+                        const labels = {
+                            knmi: 'KNMI',
+                            noaa: 'NOAA NWS NDFD',
+                        };
+
+                        return labels[provider] || (provider ? provider.toUpperCase() : 'Forecast');
                     }
+
+                    return 'RainViewer';
+                },
+
+                buildRadarFrameLayer(frame) {
+                    const useProxy = Boolean(cfg.radarUseProxy);
+                    const isFutureProviderFrame = frame?.source === 'future_provider';
 
                     if (isFutureProviderFrame && frame?.kind === 'image_overlay' && typeof frame?.imageUrl === 'string') {
-                        const previousLayer = this._radarLayer;
                         const bounds = this.normalizeRadarBounds(frame.bounds);
                         const rawImageUrl = (typeof frame.proxyUrl === 'string' && frame.proxyUrl)
                             ? frame.proxyUrl
@@ -2780,43 +2788,45 @@ function weatherDashboard() {
                             : rawImageUrl;
                         const layerOpacity = Number.isFinite(Number(frame.opacity)) ? Number(frame.opacity) : 0.7;
                         const useCrossOrigin = !isAbsoluteImage || rawImageUrl.startsWith(window.location.origin);
-                        const nextLayer = window.L.imageOverlay(imageUrl, bounds, {
+
+                        return {
                             opacity: layerOpacity,
-                            attribution: String(frame.attribution || 'Future radar'),
-                            crossOrigin: useCrossOrigin,
-                        });
-
-                        if (previousLayer && this._radarMap.hasLayer(previousLayer)) {
-                            this._radarMap.removeLayer(previousLayer);
-                        }
-
-                        nextLayer.addTo(this._radarMap);
-                        this._radarLayer = nextLayer;
-                        return;
+                            layer: window.L.imageOverlay(imageUrl, bounds, {
+                                opacity: 0,
+                                className: 'radar-smooth-layer',
+                                attribution: String(frame.attribution || 'Future radar'),
+                                crossOrigin: useCrossOrigin,
+                            }),
+                        };
                     }
 
                     if (isFutureProviderFrame && frame?.kind === 'tile_layer' && typeof frame?.tileUrlTemplate === 'string') {
-                        const previousLayer = this._radarLayer;
+                        const rawTileUrlTemplate = frame.tileUrlTemplate;
+                        const isAbsoluteTemplate = /^https?:\/\//i.test(rawTileUrlTemplate);
+                        const tileUrlTemplate = (!isAbsoluteTemplate && typeof window.Meteo?.appendApiKey === 'function')
+                            ? window.Meteo.appendApiKey(rawTileUrlTemplate)
+                            : rawTileUrlTemplate;
                         const layerOpacity = Number.isFinite(Number(frame.opacity)) ? Number(frame.opacity) : 0.7;
                         const minZoom = Number.isFinite(Number(frame.minZoom)) ? Number(frame.minZoom) : 0;
                         const maxNativeZoom = Number.isFinite(Number(frame.maxZoom)) ? Number(frame.maxZoom) : RADAR_MAX_DATA_ZOOM;
-                        const nextLayer = window.L.tileLayer(frame.tileUrlTemplate, {
+
+                        return {
                             opacity: layerOpacity,
-                            attribution: String(frame.attribution || 'Future radar'),
-                            minZoom,
-                            maxZoom: RADAR_MAX_ZOOM,
-                            maxNativeZoom,
-                            tms: false,
-                            crossOrigin: true,
-                        });
+                            layer: window.L.tileLayer(tileUrlTemplate, {
+                                opacity: 0,
+                                className: 'radar-smooth-layer',
+                                attribution: String(frame.attribution || 'Future radar'),
+                                minZoom,
+                                maxZoom: RADAR_MAX_ZOOM,
+                                maxNativeZoom,
+                                tms: false,
+                                crossOrigin: true,
+                            }),
+                        };
+                    }
 
-                        if (previousLayer && this._radarMap.hasLayer(previousLayer)) {
-                            this._radarMap.removeLayer(previousLayer);
-                        }
-
-                        nextLayer.addTo(this._radarMap);
-                        this._radarLayer = nextLayer;
-                        return;
+                    if (!frame?.path) {
+                        return null;
                     }
 
                     const rawTileUrl = `${this._radarHost}${frame.path}/512/{z}/{x}/{y}/1/1_0.png`;
@@ -2825,76 +2835,94 @@ function weatherDashboard() {
                         ? window.Meteo.appendApiKey(rawTileUrl)
                         : rawTileUrl;
 
-                    const previousLayer = this._radarLayer;
-                    const nextLayer = window.L.tileLayer(tileUrl, {
+                    return {
                         opacity: 0.7,
-                        attribution: 'RainViewer',
-                        minZoom: 0,
-                        maxZoom: RADAR_MAX_ZOOM,
-                        maxNativeZoom: RADAR_MAX_DATA_ZOOM,
-                        tms: false,
-                        crossOrigin: true,
+                        layer: window.L.tileLayer(tileUrl, {
+                            opacity: 0,
+                            className: 'radar-smooth-layer',
+                            attribution: 'RainViewer',
+                            minZoom: 0,
+                            maxZoom: RADAR_MAX_ZOOM,
+                            maxNativeZoom: RADAR_MAX_DATA_ZOOM,
+                            tms: false,
+                            crossOrigin: true,
+                        }),
+                    };
+                },
+
+                radarFrameLayerAt(frameIndex) {
+                    if (this._radarFrameLayers[frameIndex]) {
+                        return this._radarFrameLayers[frameIndex];
+                    }
+
+                    const built = this.buildRadarFrameLayer(this._radarFrames[frameIndex]);
+                    if (!built) {
+                        return null;
+                    }
+
+                    if (this._radarFrames[frameIndex]?.source === 'future_provider') {
+                        built.layer.once('error', () => {
+                            if (this._radarFrameLayers[frameIndex] !== built) return;
+                            if (this._radarMap && this._radarMap.hasLayer(built.layer)) {
+                                this._radarMap.removeLayer(built.layer);
+                            }
+                            delete this._radarFrameLayers[frameIndex];
+                            if (this._radarActiveFrameLayerIndex === frameIndex) {
+                                this._radarActiveFrameLayerIndex = null;
+                            }
+                        });
+                    }
+
+                    built.layer.addTo(this._radarMap);
+                    this._radarFrameLayers[frameIndex] = built;
+
+                    return built;
+                },
+
+                clearRadarFrameLayers() {
+                    Object.values(this._radarFrameLayers || {}).forEach((entry) => {
+                        if (this._radarMap && this._radarMap.hasLayer(entry.layer)) {
+                            this._radarMap.removeLayer(entry.layer);
+                        }
                     });
+                    this._radarFrameLayers = {};
+                    this._radarActiveFrameLayerIndex = null;
+                    this._radarLayer = null;
+                },
 
-                    this._radarPendingLayer = nextLayer;
-                    const swapToken = ++this._radarSwapToken;
-                    let tileLoadCount = 0;
-                    let tileErrorCount = 0;
-                    let completed = false;
+                showRadarFrame(index) {
+                    if (!this._radarMap || !this._radarFrames.length || !window.L) {
+                        return;
+                    }
 
-                    const finalizeSwap = (preferNewLayer) => {
-                        if (completed || swapToken !== this._radarSwapToken) {
-                            return;
+                    const frameIndex = index % this._radarFrames.length;
+                    const frame = this._radarFrames[frameIndex];
+                    const isFutureProviderFrame = frame?.source === 'future_provider';
+                    if (!isFutureProviderFrame && !frame?.path) return;
+
+                    this.radarFrameTimeLabel = this.formatRadarFrameTimeLabel(frame);
+                    this.radarFrameProviderLabel = this.getRadarFrameProviderLabel(frame);
+
+                    const next = this.radarFrameLayerAt(frameIndex);
+                    if (!next) return;
+
+                    if (this._radarActiveFrameLayerIndex !== null && this._radarActiveFrameLayerIndex !== frameIndex) {
+                        this._radarFrameLayers[this._radarActiveFrameLayerIndex]?.layer.setOpacity(0);
+                    }
+
+                    next.layer.setOpacity(next.opacity);
+                    this._radarActiveFrameLayerIndex = frameIndex;
+                    this._radarLayer = next.layer;
+
+                    // Pre-warm the next frame at opacity 0 so its tiles/image are decoded before the cross-fade.
+                    if (this._radarFrames.length > 1) {
+                        const nextIndex = (frameIndex + 1) % this._radarFrames.length;
+                        const nextFrame = this._radarFrames[nextIndex];
+                        const nextUrl = String(nextFrame?.proxyUrl || nextFrame?.imageUrl || '');
+                        if (!nextUrl.includes('anonymous.api.dataplatform.knmi.nl')) {
+                            this.radarFrameLayerAt(nextIndex);
                         }
-                        completed = true;
-                        clearTimeout(timeoutId);
-
-                        nextLayer.off('tileload', onTileLoad);
-                        nextLayer.off('tileerror', onTileError);
-                        nextLayer.off('load', onLayerLoad);
-
-                        const canUseNewLayer = preferNewLayer || !previousLayer;
-
-                        if (canUseNewLayer) {
-                            if (previousLayer && this._radarMap.hasLayer(previousLayer)) {
-                                this._radarMap.removeLayer(previousLayer);
-                            }
-                            this._radarLayer = nextLayer;
-                        } else {
-                            if (this._radarMap.hasLayer(nextLayer)) {
-                                this._radarMap.removeLayer(nextLayer);
-                            }
-                            this._radarLayer = previousLayer;
-                        }
-
-                        if (this._radarPendingLayer === nextLayer) {
-                            this._radarPendingLayer = null;
-                        }
-                    };
-
-                    const onTileLoad = () => {
-                        tileLoadCount += 1;
-                    };
-
-                    const onTileError = () => {
-                        tileErrorCount += 1;
-                    };
-
-                    const onLayerLoad = () => {
-                        finalizeSwap(tileLoadCount > 0);
-                    };
-
-                    nextLayer.on('tileload', onTileLoad);
-                    nextLayer.on('tileerror', onTileError);
-                    nextLayer.on('load', onLayerLoad);
-
-                    const timeoutId = setTimeout(() => {
-                        // Prefer new layer if any tile loaded; otherwise keep previous so radar stays visible at new zoom
-                        const looksUsable = tileLoadCount > 0 && tileLoadCount >= tileErrorCount;
-                        finalizeSwap(looksUsable);
-                    }, 6500);
-
-                    nextLayer.addTo(this._radarMap);
+                    }
                 },
 
                 startRadarAnimation() {
@@ -2909,16 +2937,27 @@ function weatherDashboard() {
                     this.showRadarFrame(this._radarCurrentFrameIndex);
 
                     const frameDelay = Math.max(250, Number(cfg.rainviewerFrameDelay || 1000));
-                    this._radarAnimationInterval = setInterval(() => {
+                    const scheduleNext = () => {
                         if (!this._radarFrames.length) return;
-                        this._radarCurrentFrameIndex = (this._radarCurrentFrameIndex + 1) % this._radarFrames.length;
-                        this.showRadarFrame(this._radarCurrentFrameIndex);
-                    }, frameDelay);
+                        const isLastFrame = this._radarCurrentFrameIndex === this._radarFrames.length - 1;
+                        const delay = isLastFrame
+                            ? Math.max(Math.round(frameDelay * 1.8), 1200)
+                            : frameDelay;
+
+                        this._radarAnimationInterval = setTimeout(() => {
+                            if (!this._radarFrames.length) return;
+                            this._radarCurrentFrameIndex = (this._radarCurrentFrameIndex + 1) % this._radarFrames.length;
+                            this.showRadarFrame(this._radarCurrentFrameIndex);
+                            scheduleNext();
+                        }, delay);
+                    };
+
+                    scheduleNext();
                 },
 
                 stopRadarAnimation() {
                     if (this._radarAnimationInterval) {
-                        clearInterval(this._radarAnimationInterval);
+                        clearTimeout(this._radarAnimationInterval);
                         this._radarAnimationInterval = null;
                     }
                 },
@@ -2967,6 +3006,7 @@ function weatherDashboard() {
                     }
 
                     if (this._radarMap) {
+                        this.clearRadarFrameLayers();
                         this._radarMap.remove();
                         this._radarMap = null;
                     }
@@ -2985,6 +3025,7 @@ function weatherDashboard() {
                     this._radarMapInitialized = false;
                     this._radarMapInitPending = false;
                     this.radarFrameTimeLabel = '';
+                    this.radarFrameProviderLabel = '';
                     this.radarZoomLevel = null;
                 },
 

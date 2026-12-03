@@ -100,8 +100,9 @@
             
             <div data-theme-surface="dark" class="absolute bottom-6 left-2 md:bottom-4 md:left-4 radar-overlay-panel pointer-events-none text-xs bg-black/70 px-2 py-1.5 md:px-3 md:py-2 rounded-lg max-w-[60%] md:max-w-none">
                 <div class="flex items-center gap-2">
-                    <span class="live-indicator inline-block w-2 h-2 bg-green-500 text-on-accent rounded-full"></span>
-                    <span x-text="'{{ __('Live') }} - ' + getProviderLabel(currentProvider)"></span>
+                    <span class="live-indicator inline-block w-2 h-2 text-on-accent rounded-full"
+                          :class="activeFrameIsForecast ? 'bg-blue-400' : 'bg-green-500'"></span>
+                    <span x-text="(activeFrameIsForecast ? '{{ __('Forecast') }}' : '{{ __('Live') }}') + ' - ' + (activeFrameProviderLabel || getProviderLabel(currentProvider))"></span>
                 </div>
                 <div class="mt-1 text-[11px] text-ui-secondary truncate" x-text="stationLocationLabel"></div>
             </div>
@@ -435,6 +436,8 @@ function radarDisplay() {
         lastRadarGenerated: null,
         visibilityHandler: null,
         futureFramesProvider: 'none',
+        activeFrameProviderLabel: '',
+        activeFrameIsForecast: false,
         
         init() {
             this.setRadarFrameTimeToNow();
@@ -449,20 +452,32 @@ function radarDisplay() {
             const labels = {
                 'knmi': 'KNMI',
                 'buienradar': 'Buienradar',
-                'rainviewer': 'RainViewer'
+                'rainviewer': 'RainViewer',
+                'noaa': 'NOAA NWS NDFD'
             };
-            return labels[provider] || 'KNMI';
+            return labels[provider] || (provider ? String(provider).toUpperCase() : 'KNMI');
+        },
+
+        getFrameProviderLabel(frame) {
+            if (frame?.source === 'future_provider') {
+                const attribution = typeof frame.attribution === 'string' ? frame.attribution.trim() : '';
+                if (attribution) {
+                    return attribution;
+                }
+                return this.getProviderLabel(String(frame.provider || this.futureFramesProvider || ''));
+            }
+
+            return this.getProviderLabel(this.currentProvider);
         },
         
         switchProvider(provider) {
             this.currentProvider = provider;
+            this.activeFrameIsForecast = false;
+            this.activeFrameProviderLabel = '';
             this.setRadarFrameTimeToNow();
             
             // Clean up previous provider
-            if (this.animationInterval) {
-                clearInterval(this.animationInterval);
-                this.animationInterval = null;
-            }
+            this.stopAnimation();
             if (this.refreshInterval) {
                 clearInterval(this.refreshInterval);
                 this.refreshInterval = null;
@@ -511,6 +526,8 @@ function radarDisplay() {
             }
             
             const zoom = Math.min(Math.max(this.rainviewerZoom, 0), 7);
+            const fadeMs = Math.min(400, Math.max(150, Math.round(this.frameDelay * 0.45)));
+            mapContainer.style.setProperty('--radar-fade-ms', `${fadeMs}ms`);
             
             this.radarMap = L.map('radar-map-main', {
                 center: [this.stationLat, this.stationLon],
@@ -553,10 +570,7 @@ function radarDisplay() {
 
             this.visibilityHandler = () => {
                 if (document.hidden) {
-                    if (this.animationInterval) {
-                        clearInterval(this.animationInterval);
-                        this.animationInterval = null;
-                    }
+                    this.stopAnimation();
                     return;
                 }
                 if (this.currentProvider !== 'rainviewer' || this.rainviewerMode !== 'api') return;
@@ -794,19 +808,38 @@ function radarDisplay() {
             this.radarFrameTimeLabel = this.formatUnixTimestamp(Math.floor(Date.now() / 1000));
         },
         
-        startAnimation() {
+        stopAnimation() {
             if (this.animationInterval) {
-                clearInterval(this.animationInterval);
+                clearTimeout(this.animationInterval);
+                this.animationInterval = null;
             }
+        },
+
+        startAnimation() {
+            this.stopAnimation();
             
-            this.showFrame(0);
+            this.showFrame(this.currentFrameIndex);
             
             if (this.isPlaying && this.radarFrames.length > 1) {
-                this.animationInterval = setInterval(() => {
-                    this.currentFrameIndex = (this.currentFrameIndex + 1) % this.radarFrames.length;
-                    this.showFrame(this.currentFrameIndex);
-                }, this.frameDelay);
+                this.scheduleNextFrame();
             }
+        },
+
+        scheduleNextFrame() {
+            this.stopAnimation();
+            if (!this.isPlaying || this.radarFrames.length <= 1) return;
+
+            const isLastFrame = this.currentFrameIndex === this.radarFrames.length - 1;
+            const delay = isLastFrame
+                ? Math.max(Math.round(this.frameDelay * 1.8), 1200)
+                : this.frameDelay;
+
+            this.animationInterval = setTimeout(() => {
+                if (!this.isPlaying || this.radarFrames.length <= 1) return;
+                this.currentFrameIndex = (this.currentFrameIndex + 1) % this.radarFrames.length;
+                this.showFrame(this.currentFrameIndex);
+                this.scheduleNextFrame();
+            }, delay);
         },
         
         // Build the Leaflet layer for a frame without adding it to the map.
@@ -830,6 +863,7 @@ function radarDisplay() {
                     opacity: layerOpacity,
                     layer: L.imageOverlay(imageUrl, bounds, {
                         opacity: 0,
+                        className: 'radar-smooth-layer',
                         attribution: String(frame.attribution || 'Future radar'),
                         crossOrigin: useCrossOrigin
                     })
@@ -850,6 +884,7 @@ function radarDisplay() {
                     opacity: layerOpacity,
                     layer: L.tileLayer(tileUrlTemplate, {
                         opacity: 0,
+                        className: 'radar-smooth-layer',
                         attribution: String(frame.attribution || 'Future radar'),
                         minZoom,
                         maxZoom,
@@ -871,6 +906,7 @@ function radarDisplay() {
                 opacity: 0.7,
                 layer: L.tileLayer(tileUrl, {
                     opacity: 0,
+                    className: 'radar-smooth-layer',
                     attribution: 'RainViewer',
                     minZoom: 0,
                     maxZoom: 7,
@@ -892,6 +928,19 @@ function radarDisplay() {
             const built = this.buildFrameLayer(this.radarFrames[frameIndex]);
             if (!built) {
                 return null;
+            }
+
+            if (this.radarFrames[frameIndex]?.source === 'future_provider') {
+                built.layer.once('error', () => {
+                    if (this.frameLayers[frameIndex] !== built) return;
+                    if (this.radarMap && this.radarMap.hasLayer(built.layer)) {
+                        this.radarMap.removeLayer(built.layer);
+                    }
+                    delete this.frameLayers[frameIndex];
+                    if (this.activeFrameLayerIndex === frameIndex) {
+                        this.activeFrameLayerIndex = null;
+                    }
+                });
             }
 
             built.layer.addTo(this.radarMap);
@@ -917,6 +966,8 @@ function radarDisplay() {
             const frameIndex = index % this.radarFrames.length;
             const frame = this.radarFrames[frameIndex];
             this.radarFrameTimeLabel = this.formatRadarFrameTimeLabel(frame);
+            this.activeFrameIsForecast = frame?.source === 'future_provider';
+            this.activeFrameProviderLabel = this.getFrameProviderLabel(frame);
 
             const next = this.frameLayerAt(frameIndex);
             if (!next) return;
@@ -928,6 +979,16 @@ function radarDisplay() {
             next.layer.setOpacity(next.opacity);
             this.activeFrameLayerIndex = frameIndex;
             this.radarLayer = next.layer;
+
+            // Pre-warm the next frame at opacity 0 so its tiles/image are decoded before the cross-fade.
+            if (this.radarFrames.length > 1) {
+                const nextIndex = (frameIndex + 1) % this.radarFrames.length;
+                const nextFrame = this.radarFrames[nextIndex];
+                const nextUrl = String(nextFrame?.proxyUrl || nextFrame?.imageUrl || '');
+                if (!nextUrl.includes('anonymous.api.dataplatform.knmi.nl')) {
+                    this.frameLayerAt(nextIndex);
+                }
+            }
         },
         
         setupImageRefresh() {
@@ -1519,8 +1580,10 @@ function precipForecast() {
             animationSpeed: @json($nowcastAnimationSpeed ?? 0.5) * 1000, // Convert to milliseconds
             loading: true,
             error: null,
-            imageCache: {}, // Cache loaded images to avoid re-fetching
+            imageCache: {}, // Cache loaded image URLs per timestamp
+            overlayCache: {}, // Retain loaded Leaflet overlays per timestamp to avoid flicker/re-fetching
             preloadQueue: [], // Queue of images to preload
+            preloadRetries: {}, // Retry counts for deferred (503) frames
             isPreloading: false,
             nowcastDataBounds: [[50.75, 3.2], [53.7, 7.2]],
             nowcastViewInitialized: false,
@@ -1530,8 +1593,8 @@ function precipForecast() {
                 this.initMap();
                 await this.loadNowcastData();
                 if (this.totalSteps > 0) {
-                    this.showFrame(0);
-                    // Start preloading images sequentially with rate limiting
+                    this.currentStep = 0;
+                    // Start a single sequential preload worker; onload paints frame 0 as soon as it arrives
                     this.startPreloading();
                     if (this.isPlaying) {
                         this.startAnimation();
@@ -1540,53 +1603,67 @@ function precipForecast() {
             },
             
             startPreloading() {
-                // Preload images sequentially to avoid rate limiting (KNMI: 1 req/sec)
+                // Preload images sequentially to avoid rate limiting (KNMI anonymous: 1 req/sec)
                 this.preloadQueue = [...this.times];
-                this.preloadNextImage();
+                this.preloadRetries = {};
+                if (!this.isPreloading) {
+                    this.preloadNextImage();
+                }
             },
             
+            resolveNowcastUrl(rawUrl) {
+                if (!rawUrl || typeof rawUrl !== 'string') return '';
+                const isAbsolute = /^https?:\/\//i.test(rawUrl);
+                if (!isAbsolute && typeof window.Meteo?.appendApiKey === 'function') {
+                    return window.Meteo.appendApiKey(rawUrl);
+                }
+                return rawUrl;
+            },
+
             preloadNextImage() {
                 if (this.preloadQueue.length === 0) {
                     this.isPreloading = false;
-                    console.log('All nowcast images preloaded');
                     return;
                 }
                 
                 this.isPreloading = true;
                 const time = this.preloadQueue.shift();
-                const url = this.urls[time];
+                const rawUrl = this.urls[time];
                 
-                if (!url || this.imageCache[time]) {
+                if (!rawUrl || this.imageCache[time]) {
                     // Already cached or no URL, move to next
-                    setTimeout(() => this.preloadNextImage(), 100);
+                    setTimeout(() => this.preloadNextImage(), 50);
                     return;
                 }
-                
-                console.log('Preloading nowcast image:', time);
+
+                const url = this.resolveNowcastUrl(rawUrl);
+                const isExternal = /^https?:\/\//i.test(rawUrl);
+                const isAnonymousKnmi = rawUrl.includes('anonymous.api.dataplatform.knmi.nl');
+                const nextDelayMs = (isExternal || isAnonymousKnmi) ? 1200 : 400;
                 
                 const img = new Image();
-                img.crossOrigin = 'anonymous';
+                if (!isExternal || rawUrl.startsWith(window.location.origin)) {
+                    img.crossOrigin = 'anonymous';
+                }
                 img.onload = () => {
-                    // Convert to blob URL to avoid re-fetching
-                    const canvas = document.createElement('canvas');
-                    canvas.width = img.width;
-                    canvas.height = img.height;
-                    const ctx = canvas.getContext('2d');
-                    ctx.drawImage(img, 0, 0);
-                    
-                    canvas.toBlob((blob) => {
-                        if (blob) {
-                            this.imageCache[time] = URL.createObjectURL(blob);
-                            console.log('Cached nowcast image:', time);
-                        }
-                        // Wait 1.1 seconds before next request (KNMI rate limit: 1 req/sec)
-                        setTimeout(() => this.preloadNextImage(), 1100);
-                    }, 'image/png');
+                    this.imageCache[time] = url;
+                    delete this.preloadRetries[time];
+                    // If this is the currently selected step (e.g. frame 0 on initial load),
+                    // paint it immediately instead of waiting for playback or scrubbing.
+                    if (this.times[this.currentStep] === time) {
+                        this.showFrame(this.currentStep);
+                    }
+                    setTimeout(() => this.preloadNextImage(), nextDelayMs);
                 };
                 img.onerror = (e) => {
-                    console.error('Failed to preload nowcast image:', time, url, e);
-                    // Continue preloading despite error
-                    setTimeout(() => this.preloadNextImage(), 1100);
+                    console.warn('Failed to preload nowcast image:', time, e);
+                    const attempts = (this.preloadRetries[time] || 0) + 1;
+                    this.preloadRetries[time] = attempts;
+                    // Re-queue deferred/transient failures (e.g. 503 anonymous rate pacing) up to 3 times.
+                    if (attempts <= 3 && !this.preloadQueue.includes(time)) {
+                        this.preloadQueue.push(time);
+                    }
+                    setTimeout(() => this.preloadNextImage(), Math.max(nextDelayMs, 1500));
                 };
                 img.src = url;
             },
@@ -1651,6 +1728,9 @@ function precipForecast() {
                 }
 
                 try {
+                    const fadeMs = Math.min(350, Math.max(140, Math.round(this.animationSpeed * 0.45)));
+                    mapElement.style.setProperty('--radar-fade-ms', `${fadeMs}ms`);
+
                     const dataBounds = L.latLngBounds(this.nowcastDataBounds);
                     const focusBounds = dataBounds.pad(0.16);
                     this.nowcastMap = L.map('nowcast-map', {
@@ -1704,28 +1784,66 @@ function precipForecast() {
 
                 const index = Math.max(0, Math.min(step, this.totalSteps - 1));
                 const time = this.times[index];
-                const url = this.urls[time];
+                const rawUrl = this.urls[time];
 
-                if (!url) return;
+                if (!rawUrl) return;
 
-                // Remove existing layer
-                if (this.nowcastLayer) {
-                    this.nowcastMap.removeLayer(this.nowcastLayer);
+                this.currentStep = index;
+                const existingOverlay = this.overlayCache[time];
+                if (existingOverlay) {
+                    if (this.nowcastLayer && this.nowcastLayer !== existingOverlay) {
+                        this.nowcastLayer.setOpacity(0);
+                    }
+                    existingOverlay.setOpacity(0.7);
+                    this.nowcastLayer = existingOverlay;
+                    return;
                 }
 
-                // Check if image is already cached (blob URL)
                 const cachedUrl = this.imageCache[time];
                 if (cachedUrl) {
-                    // Use cached blob URL - no HTTP request!
-                    this.nowcastLayer = L.imageOverlay(cachedUrl, this.nowcastDataBounds, {
-                        opacity: 0.7,
-                        attribution: 'KNMI'
+                    const isExternal = /^https?:\/\//i.test(rawUrl);
+                    const nextLayer = L.imageOverlay(cachedUrl, this.nowcastDataBounds, {
+                        opacity: 0,
+                        className: 'radar-smooth-layer',
+                        attribution: 'KNMI',
+                        crossOrigin: !isExternal || rawUrl.startsWith(window.location.origin),
                     }).addTo(this.nowcastMap);
-                    this.currentStep = index;
+
+                    this.overlayCache[time] = nextLayer;
+
+                    const reveal = () => {
+                        if (this.overlayCache[time] !== nextLayer) return;
+                        if (this.times[this.currentStep] !== time) return;
+                        if (this.nowcastLayer && this.nowcastLayer !== nextLayer) {
+                            this.nowcastLayer.setOpacity(0);
+                        }
+                        nextLayer.setOpacity(0.7);
+                        this.nowcastLayer = nextLayer;
+                    };
+
+                    nextLayer.once('error', () => {
+                        if (this.overlayCache[time] === nextLayer) {
+                            delete this.overlayCache[time];
+                        }
+                        if (this.nowcastMap && this.nowcastMap.hasLayer(nextLayer)) {
+                            this.nowcastMap.removeLayer(nextLayer);
+                        }
+                    });
+
+                    const imgEl = nextLayer.getElement();
+                    if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+                        reveal();
+                    } else {
+                        nextLayer.once('load', reveal);
+                    }
+                } else if (!this.preloadQueue.includes(time)) {
+                    this.preloadQueue.unshift(time);
+                    if (!this.isPreloading) {
+                        this.preloadNextImage();
+                    }
                 } else {
-                    // Image not yet loaded, skip this frame
-                    console.log('Frame not yet loaded:', time);
-                    this.currentStep = index;
+                    // Move the requested frame to the front of the preload queue.
+                    this.preloadQueue = [time, ...this.preloadQueue.filter((t) => t !== time)];
                 }
             },
 
@@ -1743,15 +1861,27 @@ function precipForecast() {
                 
                 if (this.totalSteps <= 1) return;
 
-                this.animationInterval = setInterval(() => {
-                    this.currentStep = (this.currentStep + 1) % this.totalSteps;
-                    this.showFrame(this.currentStep);
-                }, this.animationSpeed);
+                const scheduleNext = () => {
+                    if (!this.isPlaying || this.totalSteps <= 1) return;
+                    const isLastStep = this.currentStep === this.totalSteps - 1;
+                    const delay = isLastStep
+                        ? Math.max(Math.round(this.animationSpeed * 1.8), 1200)
+                        : this.animationSpeed;
+
+                    this.animationInterval = setTimeout(() => {
+                        if (!this.isPlaying || this.totalSteps <= 1) return;
+                        this.currentStep = (this.currentStep + 1) % this.totalSteps;
+                        this.showFrame(this.currentStep);
+                        scheduleNext();
+                    }, delay);
+                };
+
+                scheduleNext();
             },
 
             stopAnimation() {
                 if (this.animationInterval) {
-                    clearInterval(this.animationInterval);
+                    clearTimeout(this.animationInterval);
                     this.animationInterval = null;
                 }
             },

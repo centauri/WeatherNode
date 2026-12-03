@@ -11,6 +11,7 @@ use App\Services\AirQuality\WaqiService;
 use App\Services\Astronomy\SunMoonService;
 use App\Services\Aviation\MetarService;
 use App\Services\OpenData\KnmiNowcastService;
+use App\Services\OpenData\KnmiWmsConfig;
 use App\Services\OpenData\KnmiWmsService;
 use App\Services\Radar\RadarFutureFramesService;
 use App\Services\Dashboard\DashboardPayloadService;
@@ -1510,24 +1511,36 @@ class WeatherController extends Controller
         }
 
         $metadata = Cache::get('knmi_nowcast_metadata');
-        if (!$metadata) {
-            // Self-heal on first run: metadata generation is local and does not call external APIs.
+        if (!$nowcastService->isValidMetadata($metadata)) {
             $metadata = $nowcastService->getNowcastMetadata();
-            if (!empty($metadata['times'])) {
+            if ($nowcastService->isValidMetadata($metadata)) {
                 Cache::put('knmi_nowcast_metadata', $metadata, now()->addMinutes(30));
             }
         }
-        if (!$metadata) {
+        if (!$nowcastService->isValidMetadata($metadata)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Radar nowcast data not available',
                 'data' => null,
             ]);
         }
-        
+
+        $clientMetadata = $metadata;
+        if (isset($metadata['urls']) && is_array($metadata['urls'])) {
+            $proxiedUrls = [];
+            foreach ($metadata['urls'] as $time => $url) {
+                if (is_string($url) && preg_match('#^https://#i', $url)) {
+                    $proxiedUrls[$time] = '/api/radar/future-image?url=' . rawurlencode($url);
+                } else {
+                    $proxiedUrls[$time] = $url;
+                }
+            }
+            $clientMetadata['urls'] = $proxiedUrls;
+        }
+
         return response()->json([
             'success' => true,
-            'data' => $metadata,
+            'data' => $clientMetadata,
             'station' => [
                 'latitude' => Setting::latitude(),
                 'longitude' => Setting::longitude(),
@@ -1708,7 +1721,7 @@ class WeatherController extends Controller
                 'layers' => $layers,
                 'times' => $times,
                 'latest_time' => $latestTime,
-                'base_url' => 'https://anonymous.api.dataplatform.knmi.nl/wms/adaguc-server',
+                'base_url' => KnmiWmsConfig::baseUrl(),
                 'dataset' => 'msg_cpp_products',
             ],
             'station' => [
@@ -1750,12 +1763,15 @@ class WeatherController extends Controller
 
         $url = $wmsService->getWmsUrl($layer, $style, $time, null, $width, $height, $opacity);
         $legendUrl = $wmsService->getLegendUrl($layer, $style);
+        $proxiedUrl = '/api/radar/future-image?url='.rawurlencode($url);
+        $proxiedLegendUrl = '/api/radar/future-image?url='.rawurlencode($legendUrl);
 
         return response()->json([
             'success' => true,
             'data' => [
-                'url' => $url,
-                'legend_url' => $legendUrl,
+                'url' => $proxiedUrl,
+                'legend_url' => $proxiedLegendUrl,
+                'legend' => $proxiedLegendUrl,
                 'layer_info' => $availableLayers[$layer],
             ],
         ]);

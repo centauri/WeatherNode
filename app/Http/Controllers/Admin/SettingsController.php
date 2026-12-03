@@ -13,6 +13,7 @@ use App\Services\Ads\AdsConsentService;
 use App\Services\Dashboard\DashboardPayloadService;
 use App\Services\Mail\MailConfigService;
 use App\Services\Nlg\NlgProviderModelDiscovery;
+use App\Services\OpenData\KnmiWmsConfig;
 use App\Services\OpenData\OpenDataProviderRegistry;
 use App\Services\Radar\RadarFutureFramesService;
 use App\Services\Tide\TideServiceFactory;
@@ -3010,6 +3011,8 @@ class SettingsController extends Controller
         Setting::setValue('radar.nowcast_autoplay', $request->boolean('radar_nowcast_autoplay'), 'boolean', 'radar');
         Setting::setValue('radar.widget_future_frames_enabled', $request->boolean('radar_widget_future_frames_enabled'), 'boolean', 'radar');
         Setting::setValue('radar.widget_future_frames_provider', $futureFramesProvider, 'string', 'radar');
+
+        $this->updateKnmiWmsApiKey($request);
     }
 
     /**
@@ -3024,6 +3027,31 @@ class SettingsController extends Controller
         Setting::setValue('satellite.wms_default_opacity', $request->input('satellite_wms_default_opacity', 70), 'integer', 'satellite');
         Setting::setValue('satellite.wms_animation_speed', $request->input('satellite_wms_animation_speed', 0.5), 'float', 'satellite');
         Setting::setValue('satellite.wms_auto_refresh', $request->input('satellite_wms_auto_refresh', 15), 'integer', 'satellite');
+
+        $this->updateKnmiWmsApiKey($request);
+    }
+
+    /**
+     * Save or clear the optional encrypted KNMI Data Platform WMS API key.
+     */
+    private function updateKnmiWmsApiKey(Request $request): void
+    {
+        if ($request->boolean('knmi_wms_api_key_clear')) {
+            KnmiWmsConfig::saveApiKey(null);
+
+            return;
+        }
+
+        if (! $request->has('knmi_wms_api_key')) {
+            return;
+        }
+
+        $rawKey = trim((string) $request->input('knmi_wms_api_key', ''));
+        if ($rawKey === '' || preg_match('/^\*+$/', $rawKey)) {
+            return;
+        }
+
+        KnmiWmsConfig::saveApiKey($rawKey);
     }
 
     /**

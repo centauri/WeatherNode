@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\OpenData\KnmiWmsConfig;
 use App\Services\Radar\RainViewerService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -45,13 +46,21 @@ class TileProxyController extends Controller
     private const FUTURE_IMAGE_CACHE_TTL = 900;
 
     /**
+     * Minimum spacing (seconds) between uncached upstream requests to KNMI's
+     * anonymous WMS host (which enforces 1 req/sec per IP). Using 2s avoids
+     * integer-second cache TTL boundary collisions across concurrent visitors.
+     */
+    private const ANONYMOUS_KNMI_MIN_INTERVAL_SECONDS = 2;
+
+    /**
      * Allowed upstream hosts for generic future-frame image proxy.
      *
      * Keep this list strict to avoid open-proxy abuse.
      */
     private const FUTURE_IMAGE_ALLOWED_HOSTS = [
         'digital.weather.gov',
-        'anonymous.api.dataplatform.knmi.nl',
+        KnmiWmsConfig::ANONYMOUS_HOST,
+        KnmiWmsConfig::AUTHENTICATED_HOST,
     ];
     
     /**
@@ -145,22 +154,68 @@ class TileProxyController extends Controller
         // rejected or silently truncated on MySQL. Kept under radar-tiles/ so
         // the existing hourly cleanup prunes these too.
         $filePath = 'radar-tiles/future/' . md5($rawUrl) . '.img';
+        $hasCachedFile = Storage::disk('local')->exists($filePath);
 
-        if (Storage::disk('local')->exists($filePath)) {
+        if ($hasCachedFile) {
             $age = now()->timestamp - Storage::disk('local')->lastModified($filePath);
             if ($age < self::FUTURE_IMAGE_CACHE_TTL) {
                 return $this->tileResponse(Storage::disk('local')->get($filePath), true);
             }
         }
 
+        $host = strtolower((string) parse_url($rawUrl, PHP_URL_HOST));
+        $backoffKey = 'future_image_backoff_' . $host;
+        if ($host !== '' && Cache::has($backoffKey)) {
+            if ($hasCachedFile) {
+                return $this->tileResponse(Storage::disk('local')->get($filePath), true);
+            }
+
+            return $this->deferredFutureImageResponse(60);
+        }
+
+        $headers = KnmiWmsConfig::headersForUrl($rawUrl);
+        if ($host === KnmiWmsConfig::AUTHENTICATED_HOST && $headers === []) {
+            if ($hasCachedFile) {
+                return $this->tileResponse(Storage::disk('local')->get($filePath), true);
+            }
+
+            return $this->transparentPixelResponse();
+        }
+
+        // Anonymous KNMI WMS enforces 1 req/sec per IP. Disk-cache hits above
+        // stay immediate, while upstream misses share a per-host admission gate
+        // so concurrent visitors / preloads do not trip 429s and 60s backoffs.
+        if ($host === KnmiWmsConfig::ANONYMOUS_HOST) {
+            $rateKey = 'future_image_rate_' . $host;
+            if (!Cache::add($rateKey, true, now()->addSeconds(self::ANONYMOUS_KNMI_MIN_INTERVAL_SECONDS))) {
+                if ($hasCachedFile) {
+                    return $this->tileResponse(Storage::disk('local')->get($filePath), true);
+                }
+
+                return $this->deferredFutureImageResponse(self::ANONYMOUS_KNMI_MIN_INTERVAL_SECONDS);
+            }
+        }
+
         try {
-            $upstream = Http::timeout(12)->accept('image/*')->get($rawUrl);
+            $http = Http::timeout(12)->accept('image/*');
+            if ($headers !== []) {
+                $http = $http->withHeaders($headers);
+            }
+
+            $upstream = $http->get($rawUrl);
             $contentType = strtolower((string) $upstream->header('Content-Type', ''));
             if ($upstream->successful() && str_contains($contentType, 'image/')) {
                 $body = $upstream->body();
                 if ($body !== '') {
                     Storage::disk('local')->put($filePath, $body);
                     return $this->tileResponse($body, false);
+                }
+            }
+
+            if ($host !== '' && in_array($upstream->status(), [403, 429], true)) {
+                Cache::put($backoffKey, true, now()->addSeconds(60));
+                if (!$hasCachedFile) {
+                    return $this->deferredFutureImageResponse(60);
                 }
             }
 
@@ -176,7 +231,23 @@ class TileProxyController extends Controller
             ]);
         }
 
+        if ($hasCachedFile) {
+            return $this->tileResponse(Storage::disk('local')->get($filePath), true);
+        }
+
         return $this->transparentPixelResponse();
+    }
+
+    /**
+     * Retryable response when an uncached upstream fetch is throttled or in backoff,
+     * so browsers do not cache a blank transparent pixel as a successfully loaded frame.
+     */
+    private function deferredFutureImageResponse(int $retryAfterSeconds): Response
+    {
+        return response('Upstream radar image temporarily deferred; retry shortly.', 503)
+            ->header('Content-Type', 'text/plain; charset=UTF-8')
+            ->header('Retry-After', (string) max(1, $retryAfterSeconds))
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 
     /**
