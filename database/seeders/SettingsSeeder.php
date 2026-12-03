@@ -143,11 +143,15 @@ class SettingsSeeder extends Seeder
 
             // ===== Weather Alerts =====
             ['key' => 'alerts.enabled', 'value' => '0', 'type' => 'boolean', 'group' => 'alerts', 'description' => 'Enable weather alerts/warnings'],
-            ['key' => 'alerts.source', 'value' => 'europe', 'type' => 'select', 'group' => 'alerts', 'description' => 'Alert data source', 'options' => 'europe:Meteoalarm (Europe),usa:NWS (USA),canada:Environment Canada,uk:Met Office (UK),australia:BOM (Australia)'],
+            ['key' => 'alerts.source', 'value' => 'europe', 'type' => 'select', 'group' => 'alerts', 'description' => 'Alert data source', 'options' => 'europe:Meteoalarm (Europe),dwd:DWD (Germany),usa:NWS (USA),canada:Environment Canada,uk:Met Office (UK),australia:BOM (Australia)'],
             
             // Europe (Meteoalarm) settings
             ['key' => 'alerts.region_code', 'value' => '', 'type' => 'string', 'group' => 'alerts', 'description' => 'Meteoalarm region code (e.g., NL011 for Noord-Holland)'],
             ['key' => 'alerts.region_name', 'value' => '', 'type' => 'string', 'group' => 'alerts', 'description' => 'Friendly region name for alerts display (optional)'],
+
+            // Germany (DWD) settings
+            ['key' => 'alerts.dwd_state', 'value' => 'BY', 'type' => 'string', 'group' => 'alerts', 'description' => 'DWD federal state code (e.g., BY, NRW, BE)'],
+            ['key' => 'alerts.dwd_region', 'value' => '', 'type' => 'string', 'group' => 'alerts', 'description' => 'DWD district/city name or 9-digit WarnCell ID (optional)'],
             
             // USA (NWS) settings  
             ['key' => 'alerts.us_state', 'value' => 'NY', 'type' => 'string', 'group' => 'alerts', 'description' => 'US state code (e.g., NY, CA, TX)'],

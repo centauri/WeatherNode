@@ -15,12 +15,50 @@ class AlertServiceFactory
         
         return match($source) {
             'europe' => app(MeteoalarmService::class),
+            'dwd' => app(DwdAlertService::class),
             'usa' => app(NWSAlertService::class),
             'canada' => app(CanadaAlertService::class),
             'uk' => app(UKMetOfficeService::class),
             'australia' => app(AustraliaAlertService::class),
             default => app(MeteoalarmService::class),
         };
+    }
+
+    /**
+     * Human-readable badge label for an alert source key.
+     */
+    public static function sourceLabel(?string $source = null): string
+    {
+        $key = $source ?? (string) Setting::getValue('alerts.source', 'europe');
+
+        return match ($key) {
+            'dwd' => 'DWD',
+            'usa' => 'NWS',
+            'canada' => 'Environment Canada',
+            'uk' => 'Met Office',
+            'australia' => 'BOM',
+            default => 'Meteoalarm',
+        };
+    }
+
+    /**
+     * Human-readable label for the configured alert region across sources.
+     */
+    public static function configuredRegionLabel(): string
+    {
+        $customName = trim((string) Setting::getValue('alerts.region_name', ''));
+        if ($customName !== '') {
+            return $customName;
+        }
+
+        $source = (string) Setting::getValue('alerts.source', 'europe');
+        if ($source === 'dwd') {
+            return DwdAlertService::configuredRegionLabel();
+        }
+
+        $regionCode = (string) Setting::getValue('alerts.region_code', '');
+
+        return config('meteoalarm_regions.regions')[$regionCode] ?? $regionCode;
     }
 
     /**
@@ -33,6 +71,11 @@ class AlertServiceFactory
                 'name' => 'Meteoalarm (Europe)',
                 'description' => '35 European countries',
                 'regions' => self::getEuropeanCountries(),
+            ],
+            'dwd' => [
+                'name' => 'DWD (Germany)',
+                'description' => 'Deutscher Wetterdienst (no API key)',
+                'regions' => DwdAlertService::STATES,
             ],
             'usa' => [
                 'name' => 'NWS (USA)',

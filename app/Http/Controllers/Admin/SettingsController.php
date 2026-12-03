@@ -10,6 +10,8 @@ use App\Services\Weather\EcowittPushParser;
 use App\Services\Weather\Normalization\WeatherReadingWriter;
 use App\Services\Weather\SunshineHoursCalculator;
 use App\Services\Ads\AdsConsentService;
+use App\Services\Alerts\AlertServiceFactory;
+use App\Services\Alerts\DwdAlertService;
 use App\Services\Dashboard\DashboardPayloadService;
 use App\Services\Mail\MailConfigService;
 use App\Services\Nlg\NlgProviderModelDiscovery;
@@ -1514,7 +1516,7 @@ class SettingsController extends Controller
      */
     public function alerts()
     {
-        $sources = \App\Services\Alerts\AlertServiceFactory::getSources();
+        $sources = AlertServiceFactory::getSources();
         $currentSource = Setting::getValue('alerts.source', 'europe');
         
         // Get current settings for all regions
@@ -1525,6 +1527,10 @@ class SettingsController extends Controller
             // Europe (Meteoalarm)
             'region_code' => Setting::getValue('alerts.region_code', ''),
             'region_name' => Setting::getValue('alerts.region_name', ''),
+
+            // Germany (DWD)
+            'dwd_state' => Setting::getValue('alerts.dwd_state', 'BY'),
+            'dwd_region' => Setting::getValue('alerts.dwd_region', ''),
             
             // USA (NWS)
             'us_state' => Setting::getValue('alerts.us_state', 'NY'),
@@ -1543,7 +1549,7 @@ class SettingsController extends Controller
 
         // Test current service
         $testResult = null;
-        $alertService = \App\Services\Alerts\AlertServiceFactory::make();
+        $alertService = AlertServiceFactory::make();
         try {
             $alerts = $alertService->fetchAlerts();
             $testResult = [
@@ -1574,7 +1580,10 @@ class SettingsController extends Controller
         // Region/state/zone codes are forwarded to external alert APIs; restrict
         // them to the expected alphanumeric form (defence in depth / data hygiene).
         $request->validate([
+            'source'         => ['nullable', 'string', Rule::in(array_keys(AlertServiceFactory::getSources()))],
             'region_code'    => ['nullable', 'string', 'max:32', 'regex:/^[A-Za-z0-9_-]*$/'],
+            'dwd_state'      => ['nullable', 'string', 'max:8', 'regex:/^[A-Za-z]*$/'],
+            'dwd_region'     => ['nullable', 'string', 'max:80', 'regex:/^[\p{L}\p{N}\s.,\-\/()]*$/u'],
             'us_state'       => ['nullable', 'string', 'max:8',  'regex:/^[A-Za-z]*$/'],
             'us_zone'        => ['nullable', 'string', 'max:16', 'regex:/^[A-Za-z0-9]*$/'],
             'province'       => ['nullable', 'string', 'max:8',  'regex:/^[A-Za-z]*$/'],
@@ -1589,6 +1598,10 @@ class SettingsController extends Controller
         // Europe (Meteoalarm)
         Setting::setValue('alerts.region_code', $request->input('region_code', ''), 'string', 'alerts');
         Setting::setValue('alerts.region_name', $request->input('region_name', ''), 'string', 'alerts');
+
+        // Germany (DWD)
+        Setting::setValue('alerts.dwd_state', strtoupper(trim((string) $request->input('dwd_state', 'BY'))), 'string', 'alerts');
+        Setting::setValue('alerts.dwd_region', trim((string) $request->input('dwd_region', '')), 'string', 'alerts');
         
         // USA (NWS)
         Setting::setValue('alerts.us_state', strtoupper($request->input('us_state', 'NY')), 'string', 'alerts');
@@ -1604,6 +1617,8 @@ class SettingsController extends Controller
         // Australia
         Setting::setValue('alerts.au_state', strtolower($request->input('au_state', 'nsw')), 'string', 'alerts');
 
+        Cache::forget('weather_alerts');
+        Cache::forget(DwdAlertService::FEED_CACHE_KEY);
         $this->clearSettingsCache();
 
         return redirect()

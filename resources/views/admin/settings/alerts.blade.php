@@ -80,6 +80,7 @@
                                 <span class="text-lg">
                                     @switch($key)
                                         @case('europe') 🇪🇺 @break
+                                        @case('dwd') 🇩🇪 @break
                                         @case('usa') 🇺🇸 @break
                                         @case('canada') 🇨🇦 @break
                                         @case('uk') 🇬🇧 @break
@@ -135,6 +136,43 @@
                         <span>🇧🇪 BE004 - Antwerp</span>
                         <span>🇪🇸 ES110 - Madrid</span>
                         <span>🇮🇹 IT089 - Rome</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Germany (DWD) -->
+        <div x-show="selectedSource === 'dwd'" x-transition class="bg-white dark:bg-gray-800 rounded-xl shadow-sm">
+            <div class="p-5 border-b border-gray-100 dark:border-gray-700">
+                <div class="flex items-center gap-2">
+                    <span class="text-lg">🇩🇪</span>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-900 dark:text-white">{{ __('DWD Configuration') }}</label>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('Deutscher Wetterdienst official warnings — open data, no API key required') }}</p>
+                    </div>
+                </div>
+            </div>
+            <div class="p-5 space-y-4">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-900 dark:text-white mb-1">{{ __('Federal State (Bundesland)') }}</label>
+                        <select name="dwd_state"
+                                class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white focus:ring-red-500 focus:border-red-500">
+                            <option value="ALL" {{ $settings['dwd_state'] === 'ALL' ? 'selected' : '' }}>{{ __('All of Germany') }}</option>
+                            @foreach($sources['dwd']['regions'] as $code => $name)
+                                <option value="{{ $code }}" {{ $settings['dwd_state'] === $code ? 'selected' : '' }}>{{ $code }} - {{ $name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-900 dark:text-white mb-1">{{ __('District / City or WarnCell ID (Optional)') }}</label>
+                        <input type="text" name="dwd_region" value="{{ $settings['dwd_region'] ?? '' }}"
+                               class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white focus:ring-red-500 focus:border-red-500"
+                               placeholder="{{ __('e.g., München, Berlin, or 103401000') }}">
+                        <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                            {{ __('Leave empty for deduplicated warnings across the selected state, or enter a district name / 9-digit DWD WarnCell ID.') }}
+                            <a href="https://www.dwd.de/DE/wetter/warnungen_gemeinden/warnWetter_node.html" target="_blank" rel="noopener noreferrer" class="text-red-500 hover:underline">{{ __('DWD Warnings') }}</a>
+                        </p>
                     </div>
                 </div>
             </div>
