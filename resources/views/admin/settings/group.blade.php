@@ -154,59 +154,58 @@
 
         @if($group === 'radar')
             @php
-                $nowcastEnabled = \App\Models\Setting::getValue('radar.nowcast_enabled', false);
+                $nowcastEnabled = (bool) \App\Models\Setting::getValue('radar.nowcast_enabled', false);
                 $nowcastAnimationSpeed = \App\Models\Setting::getValue('radar.nowcast_animation_speed', 0.5);
-                $nowcastAutoPlay = \App\Models\Setting::getValue('radar.nowcast_autoplay', false);
-                $widgetFutureFramesEnabled = \App\Models\Setting::getValue('radar.widget_future_frames_enabled', false);
+                $nowcastAutoPlay = (bool) \App\Models\Setting::getValue('radar.nowcast_autoplay', false);
+                $widgetFutureFramesEnabled = (bool) \App\Models\Setting::getValue('radar.widget_future_frames_enabled', false);
                 $widgetFutureFramesProvider = (string) \App\Models\Setting::getValue('radar.widget_future_frames_provider', 'auto');
                 $futureFrameProviders = is_array($radarFutureFrameProviders ?? null) ? $radarFutureFrameProviders : [];
+                $stationLat = \App\Models\Setting::latitude();
+                $stationLon = \App\Models\Setting::longitude();
                 $isInNetherlands = \App\Models\Setting::isStationInNetherlands();
+                $isInDwdCoverage = app(\App\Services\Radar\DwdFutureFramesService::class)->isStationInCoverage($stationLat, $stationLon);
+                $isInNoaaCoverage = app(\App\Services\Radar\NoaaFutureFramesService::class)->isStationInCoverage($stationLat, $stationLon);
+                $autoResolvedProvider = app(\App\Services\Radar\RadarFutureFramesService::class)->resolveProviderKey('auto');
+                $knmiOpenDataEnabled = (bool) \App\Models\Setting::getValue('opendata.knmi.enabled', false);
+                $knmiExpandedDefault = $widgetFutureFramesProvider === 'knmi'
+                    || ($knmiOpenDataEnabled && ($nowcastEnabled || $isInNetherlands));
+                $autoProviderLabels = [
+                    'knmi' => 'KNMI (Netherlands)',
+                    'dwd' => 'DWD (Germany & Central Europe)',
+                    'noaa' => 'NOAA (United States)',
+                    'none' => __('None (no regional provider enabled for your station)'),
+                ];
+                $autoResolvedLabel = $autoProviderLabels[$autoResolvedProvider] ?? strtoupper($autoResolvedProvider);
             @endphp
-            <div class="mb-6 bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 divide-y divide-gray-100 dark:divide-gray-700">
-                <div class="p-5">
-                    <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-2">{{ __('KNMI Radar Nowcast') }}</h3>
-                    <p class="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                        {{ __('2-hour precipitation forecast from KNMI (Netherlands). Shows animated forecast up to 2 hours ahead with 5-minute intervals.') }}
-                    </p>
 
-                    @if(!$isInNetherlands)
-                        <div class="mb-4 p-3 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
-                            <div class="flex items-start">
-                                <svg class="w-4 h-4 text-yellow-600 dark:text-yellow-400 mr-2 mt-0.5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
-                                    <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
-                                </svg>
-                                <p class="text-xs text-yellow-800 dark:text-yellow-200">
-                                    {{ __('Note: KNMI data covers the Netherlands region. Your station appears to be outside this area, so the data may not be relevant for your location.') }}
-                                </p>
-                            </div>
-                        </div>
-                    @endif
+            <div x-data="{
+                    futureProvider: @js($widgetFutureFramesProvider),
+                    nowcastEnabled: {{ $nowcastEnabled ? 'true' : 'false' }},
+                    knmiOpenDataEnabled: {{ $knmiOpenDataEnabled ? 'true' : 'false' }},
+                    knmiExpanded: {{ $knmiExpandedDefault ? 'true' : 'false' }},
+                    isInNetherlands: {{ $isInNetherlands ? 'true' : 'false' }},
+                    isInDwdCoverage: {{ $isInDwdCoverage ? 'true' : 'false' }},
+                    isInNoaaCoverage: {{ $isInNoaaCoverage ? 'true' : 'false' }},
+                }"
+                class="space-y-6 mb-6">
 
-                    <div class="space-y-4">
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <label class="block text-sm font-medium text-gray-900 dark:text-white">
-                                    {{ __('Enable Radar Nowcast') }}
-                                </label>
-                                <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                                    {{ __('Show 2-hour precipitation forecast on radar page') }}
-                                </p>
-                            </div>
-                            <x-toggle-switch
-                                :enabled="$nowcastEnabled"
-                                name="radar_nowcast_enabled"
-                                :labelEnabled="__('Enabled')"
-                                :labelDisabled="__('Disabled')"
-                            />
+                {{-- Future Radar Frames (Global / Regional Provider) --}}
+                <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700">
+                    <div class="p-5 space-y-4">
+                        <div>
+                            <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-1">{{ __('Future Radar Frames') }}</h3>
+                            <p class="text-sm text-gray-600 dark:text-gray-400">
+                                {{ __('Append regional forecast / nowcast frames after RainViewer past frames on the radar page and dashboard widget (RainViewer API mode only).') }}
+                            </p>
                         </div>
 
                         <div class="flex items-center justify-between">
                             <div>
                                 <label class="block text-sm font-medium text-gray-900 dark:text-white">
-                                    {{ __('Dashboard future frames') }}
+                                    {{ __('Enable future frames') }}
                                 </label>
                                 <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                                    {{ __('Append regional future frames after RainViewer past frames in the dashboard radar widget (RainViewer API mode only).') }}
+                                    {{ __('Blend regional forecast overlays after observed RainViewer frames') }}
                                 </p>
                             </div>
                             <x-toggle-switch
@@ -224,6 +223,8 @@
                             <select
                                 name="radar_widget_future_frames_provider"
                                 id="radar_widget_future_frames_provider"
+                                x-model="futureProvider"
+                                @change="if (futureProvider === 'knmi') knmiExpanded = true"
                                 class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400">
                                 @foreach($futureFrameProviders as $providerOption)
                                     @php
@@ -238,47 +239,151 @@
                                 @endforeach
                             </select>
                             <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                                {{ __('Select where dashboard future radar frames should come from. Auto picks the best match for your station.') }}
+                                {{ __('Select where future radar frames should come from. Auto picks the best enabled provider for your station.') }}
+                            </p>
+                            <p x-show="futureProvider === 'auto'" x-cloak class="text-xs text-blue-600 dark:text-blue-400 mt-1">
+                                {{ __('Auto currently resolves to:') }} <span class="font-medium">{{ $autoResolvedLabel }}</span>
                             </p>
                         </div>
 
-                        @if($nowcastEnabled)
-                            <div class="pt-4 border-t border-gray-200 dark:border-gray-700 space-y-4">
-                                <div>
-                                    <label for="radar_nowcast_animation_speed" class="block text-sm font-medium text-gray-900 dark:text-white mb-2">
-                                        {{ __('Animation Speed') }} ({{ __('seconds per frame') }})
-                                    </label>
-                                    <input type="number"
-                                           name="radar_nowcast_animation_speed"
-                                           id="radar_nowcast_animation_speed"
-                                           value="{{ $nowcastAnimationSpeed }}"
-                                           min="0.1"
-                                           max="2"
-                                           step="0.1"
-                                           class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400">
-                                    <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                                        {{ __('Lower values = faster animation (default: 0.5 seconds)') }}
-                                    </p>
-                                </div>
+                        <div x-show="(futureProvider === 'knmi' && !isInNetherlands) || (futureProvider === 'dwd' && !isInDwdCoverage) || (futureProvider === 'noaa' && !isInNoaaCoverage)"
+                             x-cloak
+                             class="p-3 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
+                            <div class="flex items-start">
+                                <svg class="w-4 h-4 text-yellow-600 dark:text-yellow-400 mr-2 mt-0.5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
+                                    <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
+                                </svg>
+                                <p x-show="futureProvider === 'knmi' && !isInNetherlands" class="text-xs text-yellow-800 dark:text-yellow-200">
+                                    {{ __('Note: KNMI covers the Netherlands region. Your station appears to be outside this area.') }}
+                                </p>
+                                <p x-show="futureProvider === 'dwd' && !isInDwdCoverage" class="text-xs text-yellow-800 dark:text-yellow-200">
+                                    {{ __('Note: DWD radar nowcast covers Germany and Central Europe. Your station appears to be outside this area.') }}
+                                </p>
+                                <p x-show="futureProvider === 'noaa' && !isInNoaaCoverage" class="text-xs text-yellow-800 dark:text-yellow-200">
+                                    {{ __('Note: NOAA NDFD covers the United States. Your station appears to be outside this area.') }}
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
 
-                                <div class="flex items-center justify-between">
-                                    <div>
-                                        <label class="block text-sm font-medium text-gray-900 dark:text-white">
-                                            {{ __('Auto-play Animation') }}
-                                        </label>
-                                        <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                                            {{ __('Automatically start animation when page loads') }}
-                                        </p>
-                                    </div>
-                                    <x-toggle-switch
-                                        :enabled="$nowcastAutoPlay"
-                                        name="radar_nowcast_autoplay"
-                                        :labelEnabled="__('Enabled')"
-                                        :labelDisabled="__('Disabled')"
-                                    />
+                {{-- KNMI Radar Nowcast (Netherlands-specific; collapsed & muted when inactive) --}}
+                <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 transition-opacity"
+                     :class="(!knmiExpanded && (!knmiOpenDataEnabled || !nowcastEnabled) && futureProvider !== 'knmi') ? 'opacity-60 hover:opacity-100' : ''">
+                    <button type="button"
+                            @click="knmiExpanded = !knmiExpanded"
+                            class="w-full p-5 flex items-center justify-between gap-4 text-left"
+                            :aria-expanded="knmiExpanded.toString()">
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ __('KNMI Radar Nowcast') }}</h3>
+                                <span x-show="!knmiOpenDataEnabled"
+                                      class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300">
+                                    {{ __('KNMI off in Open Data') }}
+                                </span>
+                                <span x-show="knmiOpenDataEnabled && nowcastEnabled"
+                                      class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
+                                    {{ __('Enabled') }}
+                                </span>
+                                <span x-show="!knmiOpenDataEnabled && nowcastEnabled"
+                                      class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                                    {{ __('Nowcast card on') }}
+                                </span>
+                                <span x-show="knmiOpenDataEnabled && !nowcastEnabled"
+                                      class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300">
+                                    {{ $isInNetherlands ? __('Disabled') : __('Disabled · Netherlands only') }}
+                                </span>
+                            </div>
+                            <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                                {{ __('Standalone 2-hour precipitation forecast card & optional KNMI WMS API key (Netherlands).') }}
+                            </p>
+                        </div>
+                        <span class="inline-flex items-center gap-1 text-xs font-medium text-gray-500 dark:text-gray-400 flex-shrink-0">
+                            <span x-text="knmiExpanded ? '{{ __('Hide') }}' : '{{ __('Configure') }}'"></span>
+                            <svg class="w-4 h-4 transition-transform duration-200" :class="knmiExpanded ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                            </svg>
+                        </span>
+                    </button>
+
+                    <div x-show="knmiExpanded" x-cloak class="px-5 pb-5 pt-4 border-t border-gray-100 dark:border-gray-700 space-y-4">
+                        @if(!$knmiOpenDataEnabled)
+                            <div class="p-3 bg-gray-50 dark:bg-gray-900/40 border border-gray-200 dark:border-gray-700 rounded-lg flex items-center justify-between gap-3">
+                                <p class="text-xs text-gray-600 dark:text-gray-300">
+                                    {{ __('KNMI is currently turned off in Open Data Sources.') }}
+                                </p>
+                                <a href="{{ route('admin.settings.opendata') }}"
+                                   class="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline flex-shrink-0">
+                                    {{ __('Open Data Sources') }} &rarr;
+                                </a>
+                            </div>
+                        @endif
+
+                        @if(!$isInNetherlands)
+                            <div class="p-3 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
+                                <div class="flex items-start">
+                                    <svg class="w-4 h-4 text-yellow-600 dark:text-yellow-400 mr-2 mt-0.5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
+                                        <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
+                                    </svg>
+                                    <p class="text-xs text-yellow-800 dark:text-yellow-200">
+                                        {{ __('Note: KNMI data covers the Netherlands region. Your station appears to be outside this area, so this card may not be relevant for your location.') }}
+                                    </p>
                                 </div>
                             </div>
                         @endif
+
+                        <div class="flex items-center justify-between" @click="setTimeout(() => { nowcastEnabled = $el.querySelector('input[name=radar_nowcast_enabled]')?.value === '1'; }, 0)">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-900 dark:text-white">
+                                    {{ __('Enable Radar Nowcast') }}
+                                </label>
+                                <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                                    {{ __('Show 2-hour KNMI precipitation forecast card on the radar page') }}
+                                </p>
+                            </div>
+                            <x-toggle-switch
+                                :enabled="$nowcastEnabled"
+                                name="radar_nowcast_enabled"
+                                :labelEnabled="__('Enabled')"
+                                :labelDisabled="__('Disabled')"
+                            />
+                        </div>
+
+                        <div x-show="nowcastEnabled" x-cloak class="pt-4 border-t border-gray-200 dark:border-gray-700 space-y-4">
+                            <div>
+                                <label for="radar_nowcast_animation_speed" class="block text-sm font-medium text-gray-900 dark:text-white mb-2">
+                                    {{ __('Animation Speed') }} ({{ __('seconds per frame') }})
+                                </label>
+                                <input type="number"
+                                       name="radar_nowcast_animation_speed"
+                                       id="radar_nowcast_animation_speed"
+                                       value="{{ $nowcastAnimationSpeed }}"
+                                       min="0.1"
+                                       max="2"
+                                       step="0.1"
+                                       class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500 dark:focus:border-blue-400">
+                                <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                                    {{ __('Lower values = faster animation (default: 0.5 seconds)') }}
+                                </p>
+                            </div>
+
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-900 dark:text-white">
+                                        {{ __('Auto-play Animation') }}
+                                    </label>
+                                    <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                                        {{ __('Automatically start animation when page loads') }}
+                                    </p>
+                                </div>
+                                <x-toggle-switch
+                                    :enabled="$nowcastAutoPlay"
+                                    name="radar_nowcast_autoplay"
+                                    :labelEnabled="__('Enabled')"
+                                    :labelDisabled="__('Disabled')"
+                                />
+                            </div>
+                        </div>
 
                         @include('admin.settings.partials.knmi-wms-api-key', ['inputId' => 'radar_knmi_wms_api_key'])
                     </div>

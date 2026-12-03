@@ -202,4 +202,40 @@ XML;
         $page->assertSee('DWD (Germany &amp; Central Europe)', false);
         $page->assertDontSee('DWD (Germany &amp; Central Europe) • planned', false);
     }
+
+    public function test_admin_radar_separates_future_frames_and_collapses_knmi_when_inactive(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+
+        // Non-NL station with KNMI off in Open Data and NOAA selected
+        Setting::setValue('station.latitude', '37.6362146', 'float', 'station');
+        Setting::setValue('station.longitude', '-122.126', 'float', 'station');
+        Setting::setValue('opendata.knmi.enabled', false, 'boolean', 'opendata');
+        Setting::setValue('opendata.noaa.enabled', true, 'boolean', 'opendata');
+        Setting::setValue('radar.widget_future_frames_provider', 'noaa', 'string', 'radar');
+        Setting::setValue('radar.nowcast_enabled', true, 'boolean', 'radar');
+
+        $inactivePage = $this->actingAs($admin)
+            ->get(route('admin.settings.group', ['group' => 'radar']))
+            ->assertOk();
+
+        $inactivePage->assertSee('Future Radar Frames');
+        $inactivePage->assertSee('KNMI off in Open Data');
+        $inactivePage->assertSee('knmiExpanded: false', false);
+        $inactivePage->assertSee('Auto currently resolves to:');
+        $inactivePage->assertSee('NOAA (United States)');
+
+        // NL station with KNMI Open Data enabled -> KNMI card expands by default
+        Setting::setValue('station.latitude', '52.53', 'float', 'station');
+        Setting::setValue('station.longitude', '4.71', 'float', 'station');
+        Setting::setValue('opendata.knmi.enabled', true, 'boolean', 'opendata');
+        Setting::setValue('radar.widget_future_frames_provider', 'auto', 'string', 'radar');
+
+        $activePage = $this->actingAs($admin)
+            ->get(route('admin.settings.group', ['group' => 'radar']))
+            ->assertOk();
+
+        $activePage->assertSee('knmiExpanded: true', false);
+        $activePage->assertSee('KNMI (Netherlands)');
+    }
 }
