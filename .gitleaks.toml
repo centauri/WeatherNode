@@ -15,6 +15,7 @@ paths = [
 ]
 regexes = [
   '''meteouitgeest_ads_consent_v1''',
+  '''knmi_nowcast_capabilities_v2''',
   '''WU Upload password/key''',
   '''N2YO\.com API Key''',
   '''Extra Sensor [1-4]''',
