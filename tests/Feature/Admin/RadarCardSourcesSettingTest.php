@@ -28,6 +28,7 @@ class RadarCardSourcesSettingTest extends TestCase
         $response->assertSee('name="radar_card_sources[]"', false);
         $response->assertSee('value="knmi"', false);
         $response->assertSee('value="buienradar"', false);
+        $response->assertSee('value="dwd"', false);
         $response->assertSee('value="rainviewer"', false);
     }
 
@@ -35,11 +36,11 @@ class RadarCardSourcesSettingTest extends TestCase
     {
         $this->actingAs($this->adminUser())
             ->post(route('admin.settings.update', 'radar'), [
-                'radar_card_sources' => ['knmi', 'buienradar'],
+                'radar_card_sources' => ['knmi', 'buienradar', 'dwd'],
             ])
             ->assertRedirect();
 
-        $this->assertSame('knmi,buienradar', Setting::getValue('radar.card_sources'));
+        $this->assertSame('knmi,buienradar,dwd', Setting::getValue('radar.card_sources'));
     }
 
     public function test_clearing_every_checkbox_stores_an_empty_selection(): void

@@ -43,6 +43,35 @@ class RadarPageSourcesTest extends TestCase
         $response->assertOk();
         $response->assertDontSee('api.buienradar.nl', false);
         $response->assertDontSee('cdn.knmi.nl', false);
+        $response->assertDontSee('www.dwd.de/DWD/wetter/radar/', false);
+    }
+
+    public function test_dwd_radar_tab_and_card_show_when_enabled_as_additional_source(): void
+    {
+        Setting::setValue('radar.provider', 'rainviewer', 'select', 'radar');
+        Setting::setValue('radar.card_sources', 'dwd', 'string', 'radar');
+
+        $response = $this->get(route('radar'));
+
+        $response->assertOk();
+        $response->assertSee('id="radar-main-image-dwd"', false);
+        $response->assertSee('https://www.dwd.de/DWD/wetter/radar/radfilm_brd_akt.gif', false);
+        $response->assertSee('id="radar-dwd-image"', false);
+        $response->assertSee('https://www.dwd.de/DWD/wetter/radar/rad_brd_akt.jpg', false);
+        $response->assertDontSee('api.buienradar.nl', false);
+    }
+
+    public function test_dwd_radar_shows_when_selected_as_main_provider(): void
+    {
+        Setting::setValue('radar.provider', 'dwd', 'select', 'radar');
+        Setting::setValue('radar.card_sources', '', 'string', 'radar');
+
+        $response = $this->get(route('radar'));
+
+        $response->assertOk();
+        $response->assertSee('id="radar-main-image-dwd"', false);
+        $response->assertSee('https://www.dwd.de/DWD/wetter/radar/radfilm_brd_akt.gif', false);
+        $response->assertSee('id="radar-dwd-image"', false);
     }
 
     /**

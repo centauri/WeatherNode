@@ -826,6 +826,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const radarUrls = {
         'knmi': 'https://cdn.knmi.nl/knmi/map/page/weer/actueel-weer/neerslagradar/WWWRADARTMP_loop.gif',
         'buienradar': 'https://api.buienradar.nl/image/1.0/radarmapnl?w=500&h=512',
+        'dwd': 'https://www.dwd.de/DWD/wetter/radar/radfilm_brd_akt.gif',
         'rainviewer': 'https://www.rainviewer.com/map.html' // Iframe embed - URL will be generated dynamically with lat/lon
     };
     

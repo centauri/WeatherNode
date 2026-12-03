@@ -22,6 +22,7 @@ class RadarSourceRegistry
             'rainviewer' => ['label' => 'RainViewer', 'coverage' => 'Worldwide'],
             'knmi' => ['label' => 'KNMI', 'coverage' => 'Netherlands'],
             'buienradar' => ['label' => 'Buienradar', 'coverage' => 'Netherlands'],
+            'dwd' => ['label' => 'DWD', 'coverage' => 'Germany'],
         ];
     }
 
