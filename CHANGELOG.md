@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Add DWD (Deutscher Wetterdienst) weather warnings (`warnings.json`, no API key required) as a selectable alert source under Settings → Weather Alerts with federal state (`Bundesland`), district/city name, and 9-digit WarnCell ID filtering, plus accurate per-source alert badges (#107)
 - Add DWD (Deutscher Wetterdienst) 2-hour 1×1 km radar nowcast (`Radar_rv_product_1x1km_ger` via `maps.dwd.de` GeoServer WMS, no API key required) as a regional future-frames provider covering Germany and Central Europe (#172)
 - Fix KNMI WMS radar nowcast frames showing broken images or disappearing mid-animation. Timestamps are now sent in UTC (`Z`) and clamped to KNMI's advertised `GetCapabilities` horizon (KNMI ADAGUC ignores local offsets like `+01:00`/`+02:00`), frames are routed through the local disk-caching proxy (`/api/radar/future-image`), the 2-hour nowcast map renders frame 0 as soon as it loads, and an optional free KNMI Data Platform WMS API key can now be saved under Settings → Rain Radar or Satellite Imagery for a dedicated quota instead of the shared anonymous pool
 - New forecast source: KNMI HARMONIE via Open-Meteo, for stations in the KNMI Europe coverage area. No API key. The first ~60 hours are HARMONIE; later days are Open-Meteo's ECMWF IFS blend past that horizon (#77)
