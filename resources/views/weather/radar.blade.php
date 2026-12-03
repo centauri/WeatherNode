@@ -451,6 +451,7 @@ function radarDisplay() {
         getProviderLabel(provider) {
             const labels = {
                 'knmi': 'KNMI',
+                'dwd': 'DWD',
                 'buienradar': 'Buienradar',
                 'rainviewer': 'RainViewer',
                 'noaa': 'NOAA NWS NDFD'
