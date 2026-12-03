@@ -762,9 +762,10 @@ class SettingsController extends Controller
 
         if ($group === 'forecast'
             && $request->input('forecast_default_source') === 'fct_knmi_block.php'
+            && Setting::getValue('forecast.default_source') !== 'fct_knmi_block.php'
             && ! KnmiHarmonieService::coversStation()) {
             throw ValidationException::withMessages([
-                'forecast_default_source' => __('KNMI HARMONIE is only available for stations in north-western Europe.'),
+                'forecast_default_source' => __('KNMI HARMONIE is only available for stations inside the KNMI Europe coverage area.'),
             ]);
         }
 
@@ -934,20 +935,32 @@ class SettingsController extends Controller
     }
 
     /**
-     * KNMI HARMONIE only covers north-western Europe. Hide it outside that
-     * domain, unless the station already has it selected so the current value
-     * stays visible until they change it.
+     * KNMI HARMONIE only covers the KNMI Europe model domain. Hide it outside
+     * that area, unless the station already has it selected so the current
+     * value stays visible (and clearly marked) until they change it.
      */
     private function forecastSourceOptionsForStation(string $options, string $current): string
     {
-        if (KnmiHarmonieService::coversStation() || $current === 'fct_knmi_block.php') {
+        if (KnmiHarmonieService::coversStation()) {
             return $options;
         }
 
-        $pairs = array_values(array_filter(
-            array_map('trim', explode(',', $options)),
-            static fn (string $pair): bool => $pair !== '' && ! str_starts_with($pair, 'fct_knmi_block.php:')
-        ));
+        $pairs = [];
+        foreach (array_map('trim', explode(',', $options)) as $pair) {
+            if ($pair === '') {
+                continue;
+            }
+
+            if (str_starts_with($pair, 'fct_knmi_block.php:')) {
+                if ($current === 'fct_knmi_block.php') {
+                    $pairs[] = $pair.' (outside station coverage)';
+                }
+
+                continue;
+            }
+
+            $pairs[] = $pair;
+        }
 
         return implode(',', $pairs);
     }

@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\ApiKeyMiddleware;
 use App\Models\Setting;
 use App\Models\User;
 use App\Services\Forecast\ForecastServiceFactory;
 use App\Services\Forecast\KnmiHarmonieService;
 use App\Support\CacheFreshness;
 use App\Support\ForecastCacheKeys;
+use Carbon\Carbon;
 use Database\Seeders\SettingsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -23,6 +25,13 @@ use Tests\TestCase;
 class KnmiHarmonieConfigurationTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+
+        parent::tearDown();
+    }
 
     private function admin(): User
     {
@@ -81,6 +90,93 @@ class KnmiHarmonieConfigurationTest extends TestCase
             ->assertSessionHasErrors('forecast_default_source');
 
         $this->assertSame('fct_yrno_block.php', Setting::getValue('forecast.default_source'));
+    }
+
+    public function test_outside_domain_station_with_knmi_already_selected_can_save_other_forecast_settings(): void
+    {
+        $this->seed(SettingsSeeder::class);
+        Setting::setValue('station.latitude', '40.71', 'float', 'station');
+        Setting::setValue('station.longitude', '-74.01', 'float', 'station');
+        Setting::setValue('forecast.default_source', 'fct_knmi_block.php', 'select', 'forecast');
+
+        $admin = $this->admin();
+
+        $this->actingAs($admin)
+            ->get('/admin/settings/forecast')
+            ->assertOk()
+            ->assertSee('fct_knmi_block.php', false)
+            ->assertSee('outside station coverage');
+
+        // Saving sky_source while leaving the existing KNMI selection untouched succeeds.
+        $this->actingAs($admin)
+            ->from('/admin/settings/forecast')
+            ->post('/admin/settings/forecast', [
+                'forecast_default_source' => 'fct_knmi_block.php',
+                'forecast_sky_source' => 'ccn_noaa_block.php',
+            ])
+            ->assertRedirect('/admin/settings/forecast')
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('ccn_noaa_block.php', Setting::getValue('forecast.sky_source'));
+        $this->assertSame('fct_knmi_block.php', Setting::getValue('forecast.default_source'));
+
+        // Once replaced with a supported source, KNMI is hidden and rejected.
+        $this->actingAs($admin)
+            ->post('/admin/settings/forecast', [
+                'forecast_default_source' => 'fct_yrno_block.php',
+                'forecast_sky_source' => 'ccn_noaa_block.php',
+            ])
+            ->assertRedirect('/admin/settings/forecast')
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($admin)
+            ->get('/admin/settings/forecast')
+            ->assertOk()
+            ->assertDontSee('fct_knmi_block.php', false);
+    }
+
+    public function test_forecast_api_attributes_days_past_the_harmonie_horizon_to_the_open_meteo_blend(): void
+    {
+        $this->withoutMiddleware(ApiKeyMiddleware::class);
+        Carbon::setTestNow(Carbon::parse('2026-12-03 10:00:00', 'UTC'));
+
+        Setting::setValue('forecast.default_source', 'fct_knmi_block.php', 'string', 'forecast');
+        Setting::setValue('station.latitude', '52.51', 'float', 'station');
+        Setting::setValue('station.longitude', '4.70', 'float', 'station');
+        Setting::setValue('station.timezone', 'Europe/Amsterdam', 'string', 'station');
+
+        $entries = [];
+        for ($d = 0; $d < 7; $d++) {
+            $entries[] = [
+                'time' => Carbon::parse('2026-12-03 12:00:00', 'UTC')->addDays($d)->toIso8601String(),
+                'temperature' => 10.0,
+                'wind_speed' => 15.0,
+                'wind_direction' => 240,
+                'precipitation_1h' => 0.0,
+                'humidity' => 80,
+                'cloud_cover' => 50,
+                'symbol' => 'cloudy',
+            ];
+        }
+
+        $payload = [
+            'updated_at' => Carbon::now('UTC')->toIso8601String(),
+            'forecast' => $entries,
+        ];
+
+        CacheFreshness::put(ForecastCacheKeys::forSource('fct_knmi_block.php'), $payload, now()->addMinutes(120));
+
+        $response = $this->getJson('/api/weather/forecast')->assertOk();
+
+        $response->assertJsonPath('meta.forecast_source', KnmiHarmonieService::SOURCE_LABEL);
+        $response->assertJsonPath('meta.forecast_source_note', KnmiHarmonieService::sourceNote());
+
+        $daily = $response->json('data.daily');
+        $this->assertCount(7, $daily);
+        $this->assertSame(KnmiHarmonieService::SOURCE_LABEL, $daily[0]['source']);
+        $this->assertSame(KnmiHarmonieService::SOURCE_LABEL, $daily[2]['source']);
+        $this->assertSame(KnmiHarmonieService::BLENDED_SOURCE_LABEL, $daily[3]['source']);
+        $this->assertSame(KnmiHarmonieService::BLENDED_SOURCE_LABEL, $daily[6]['source']);
     }
 
     public function test_the_poll_names_knmi_when_it_fails(): void
