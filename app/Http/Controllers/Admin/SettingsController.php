@@ -17,6 +17,7 @@ use App\Services\Mail\MailConfigService;
 use App\Services\Nlg\NlgProviderModelDiscovery;
 use App\Services\OpenData\KnmiWmsConfig;
 use App\Services\OpenData\OpenDataProviderRegistry;
+use App\Services\Pollen\DwdPollenService;
 use App\Services\Radar\RadarFutureFramesService;
 use App\Services\Tide\TideServiceFactory;
 use App\Services\Forecast\KnmiHarmonieService;
@@ -2703,6 +2704,7 @@ class SettingsController extends Controller
                 'schedule' => 'Hourly',
                 'description' => 'Refresh pollen forecast and risk categories.',
                 'enabled' => (bool) Setting::getValue('pollen.openmeteo_enabled', true)
+                    || (bool) Setting::getValue('pollen.dwd_enabled', false)
                     || (bool) Setting::getValue('pollen.google_enabled', false)
                     || (bool) Setting::getValue('pollen.ambee_enabled', false),
                 'log' => storage_path('logs/poll-pollen.log'),
@@ -3246,16 +3248,50 @@ class SettingsController extends Controller
      */
     private function updatePollenSettings(Request $request): void
     {
-        Setting::setValue('pollen.openmeteo_enabled', $request->input('pollen_openmeteo_enabled') === '1', 'boolean', 'pollen');
-        Setting::setValue('pollen.google_enabled', $request->input('pollen_google_enabled') === '1', 'boolean', 'pollen');
-        Setting::setValue('pollen.ambee_enabled', $request->input('pollen_ambee_enabled') === '1', 'boolean', 'pollen');
+        $request->validate([
+            'pollen_dwd_region_id' => ['nullable', 'integer', Rule::in(array_keys(DwdPollenService::REGIONS))],
+        ]);
+
+        $previousConfig = [
+            'openmeteo' => (bool) Setting::getValue('pollen.openmeteo_enabled', true),
+            'dwd' => (bool) Setting::getValue('pollen.dwd_enabled', false),
+            'dwd_region_id' => (int) Setting::getValue('pollen.dwd_region_id', 121),
+            'google' => (bool) Setting::getValue('pollen.google_enabled', false),
+            'ambee' => (bool) Setting::getValue('pollen.ambee_enabled', false),
+        ];
+
+        $newConfig = [
+            'openmeteo' => $request->input('pollen_openmeteo_enabled') === '1',
+            'dwd' => $request->input('pollen_dwd_enabled') === '1',
+            'dwd_region_id' => $request->filled('pollen_dwd_region_id')
+                ? (int) $request->input('pollen_dwd_region_id')
+                : $previousConfig['dwd_region_id'],
+            'google' => $request->input('pollen_google_enabled') === '1',
+            'ambee' => $request->input('pollen_ambee_enabled') === '1',
+        ];
+
+        Setting::setValue('pollen.openmeteo_enabled', $newConfig['openmeteo'], 'boolean', 'pollen');
+        Setting::setValue('pollen.dwd_enabled', $newConfig['dwd'], 'boolean', 'pollen');
+        if ($request->filled('pollen_dwd_region_id')) {
+            Setting::setValue('pollen.dwd_region_id', $newConfig['dwd_region_id'], 'integer', 'pollen');
+        }
+        Setting::setValue('pollen.google_enabled', $newConfig['google'], 'boolean', 'pollen');
+        Setting::setValue('pollen.ambee_enabled', $newConfig['ambee'], 'boolean', 'pollen');
         Setting::setValue('pollen.cache_minutes', (int) $request->input('pollen_cache_minutes', 60), 'integer', 'pollen');
 
+        $keysChanged = false;
         if ($request->filled('pollen_google_api_key')) {
             Setting::setValue('pollen.google_api_key', $request->input('pollen_google_api_key'), 'encrypted', 'pollen');
+            $keysChanged = true;
         }
         if ($request->filled('pollen_ambee_api_key')) {
             Setting::setValue('pollen.ambee_api_key', $request->input('pollen_ambee_api_key'), 'encrypted', 'pollen');
+            $keysChanged = true;
+        }
+
+        if ($previousConfig !== $newConfig || $keysChanged) {
+            Cache::forget('pollen_forecast');
+            Cache::forget(DwdPollenService::FEED_CACHE_KEY);
         }
     }
 

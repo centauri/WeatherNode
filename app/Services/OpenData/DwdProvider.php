@@ -16,12 +16,12 @@ class DwdProvider extends BaseProvider
 
     public function getDescription(): string
     {
-        return 'Deutscher Wetterdienst - Open data for 2-hour 1x1 km radar nowcast (RV), weather forecasts, warnings, and climate data covering Germany and Central Europe.';
+        return 'Deutscher Wetterdienst - Open data for 2-hour 1x1 km radar nowcast (RV), weather forecasts, warnings, pollen forecasts, and climate data covering Germany and Central Europe.';
     }
 
     public function getFeatures(): array
     {
-        return ['radar', 'radar_nowcast', 'forecast', 'warnings', 'climate'];
+        return ['radar', 'radar_nowcast', 'forecast', 'warnings', 'pollen', 'climate'];
     }
 
     public function getSettingsKey(): string

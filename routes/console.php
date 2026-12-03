@@ -98,6 +98,7 @@ Schedule::call(function () {
         $pollen = Cache::get('pollen_forecast');
         $pollenValid = $pollen && is_array($pollen) && !empty($pollen);
         $pollenEnabled = (bool) Setting::getValue('pollen.openmeteo_enabled', true)
+            || (bool) Setting::getValue('pollen.dwd_enabled', false)
             || (bool) Setting::getValue('pollen.google_enabled', false)
             || (bool) Setting::getValue('pollen.ambee_enabled', false);
         if (!$pollenValid && $pollenEnabled) {

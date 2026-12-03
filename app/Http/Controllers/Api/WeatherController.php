@@ -1288,6 +1288,7 @@ class WeatherController extends Controller
                 'luftdaten_noise_sensor_id' => Setting::getValue('luftdaten_noise.sensor_id', ''),
                 'index_type' => $indexType,
                 'pollen_openmeteo_enabled' => (bool) Setting::getValue('pollen.openmeteo_enabled', true),
+                'pollen_dwd_enabled'       => (bool) Setting::getValue('pollen.dwd_enabled', false),
                 'pollen_google_enabled'    => (bool) Setting::getValue('pollen.google_enabled', false),
                 'pollen_ambee_enabled'     => (bool) Setting::getValue('pollen.ambee_enabled', false),
             ],

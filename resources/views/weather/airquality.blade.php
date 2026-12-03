@@ -839,6 +839,13 @@
                 <span class="text-ui-subtle">— {{ __('Free, global, grains/m³') }}</span>
             </div>
             @endif
+            @if(in_array('dwd', $sources))
+            <div class="flex items-center gap-2 px-3 py-2 bg-emerald-500/10 border border-emerald-500/20 rounded-lg text-sm">
+                <div class="w-2 h-2 rounded-full bg-emerald-400"></div>
+                <span class="text-data-emerald-400 font-medium">DWD</span>
+                <span class="text-ui-subtle">— {{ __('Official German pollen index + 8 species') }}</span>
+            </div>
+            @endif
             @if(in_array('google', $sources))
             <div class="flex items-center gap-2 px-3 py-2 bg-blue-500/10 border border-blue-500/20 rounded-lg text-sm">
                 <div class="w-2 h-2 rounded-full bg-blue-400"></div>
