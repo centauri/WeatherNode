@@ -537,7 +537,10 @@
                                             @if($group === 'radar' && $setting->key === 'radar.widget_provider') onchange="updateWidgetProviderSettings()" @endif
                                             @if($group === 'satellite' && $setting->key === 'satellite.provider') onchange="updateSatelliteProviderSettings()" @endif>
                                         @foreach($setting->getOptionsArray() as $optValue => $optLabel)
-                                            <option value="{{ $optValue }}" {{ (string) $setting->value === (string) $optValue ? 'selected' : '' }}>
+                                            @php
+                                                $isOptionDisabled = in_array((string) $optValue, $disabledSelectOptions[$setting->key] ?? [], true);
+                                            @endphp
+                                            <option value="{{ $optValue }}" {{ (string) $setting->value === (string) $optValue ? 'selected' : '' }} {{ $isOptionDisabled ? 'disabled' : '' }}>
                                                 {{ __($optLabel) }}
                                             </option>
                                         @endforeach

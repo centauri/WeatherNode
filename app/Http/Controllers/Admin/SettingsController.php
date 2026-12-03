@@ -518,13 +518,19 @@ class SettingsController extends Controller
             $settings = $settings->sortBy('key');
         }
 
+        $disabledSelectOptions = [];
+
         if ($group === 'forecast') {
-            $settings = $settings->map(function (Setting $setting) {
+            $settings = $settings->map(function (Setting $setting) use (&$disabledSelectOptions) {
                 if ($setting->key !== 'forecast.default_source') {
                     return $setting;
                 }
 
-                $setting->options = $this->forecastSourceOptionsForStation((string) ($setting->options ?? ''), (string) $setting->value);
+                $setting->options = $this->forecastSourceOptionsForStation((string) ($setting->options ?? ''));
+
+                if (! KnmiHarmonieService::coversStation() && (string) $setting->value !== 'fct_knmi_block.php') {
+                    $disabledSelectOptions[$setting->key] = ['fct_knmi_block.php'];
+                }
 
                 return $setting;
             });
@@ -558,6 +564,7 @@ class SettingsController extends Controller
             'schedulerTasks' => $schedulerTasks,
             'timezones' => $timezones,
             'radarFutureFrameProviders' => $radarFutureFrameProviders,
+            'disabledSelectOptions' => $disabledSelectOptions,
             'ecowitt' => $group === 'ecowitt' ? EcowittSettingsController::pageData() : null,
             'netatmo' => $group === 'netatmo' ? NetatmoSettingsController::pageData() : null,
         ]);
@@ -939,11 +946,11 @@ class SettingsController extends Controller
     }
 
     /**
-     * KNMI HARMONIE only covers the KNMI Europe model domain. Hide it outside
-     * that area, unless the station already has it selected so the current
-     * value stays visible (and clearly marked) until they change it.
+     * KNMI HARMONIE only covers the KNMI Europe model domain. Keep the option
+     * visible outside that area with a coverage notice (and disabled in the
+     * select unless already selected) so admins understand why it is unavailable.
      */
-    private function forecastSourceOptionsForStation(string $options, string $current): string
+    private function forecastSourceOptionsForStation(string $options): string
     {
         if (KnmiHarmonieService::coversStation()) {
             return $options;
@@ -956,9 +963,7 @@ class SettingsController extends Controller
             }
 
             if (str_starts_with($pair, 'fct_knmi_block.php:')) {
-                if ($current === 'fct_knmi_block.php') {
-                    $pairs[] = $pair.' (outside station coverage)';
-                }
+                $pairs[] = $pair.' (outside station coverage)';
 
                 continue;
             }
