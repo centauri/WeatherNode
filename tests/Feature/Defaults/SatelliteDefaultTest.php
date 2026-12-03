@@ -59,4 +59,20 @@ class SatelliteDefaultTest extends TestCase
         $response->assertSee('cdn.knmi.nl', false);
         $response->assertSee('api.buienradar.nl', false);
     }
+
+    public function test_nasa_gibs_satellite_map_has_viirs_noaa20_fallback_and_transparent_error_tile(): void
+    {
+        $this->seed(\Database\Seeders\SettingsSeeder::class);
+
+        $response = $this->get(route('radar'))->assertOk();
+
+        // Primary layer remains VIIRS SNPP while VIIRS NOAA-20 and MODIS Aqua act as fallbacks.
+        $response->assertSee('VIIRS_SNPP_CorrectedReflectance_TrueColor', false);
+        $response->assertSee('VIIRS_NOAA20_CorrectedReflectance_TrueColor', false);
+        $response->assertSee('MODIS_Aqua_Cloud_Top_Temp_Night', false);
+
+        // True 1x1 transparent PNG (not the old opaque white error tile).
+        $response->assertSee('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=', false);
+        $response->assertDontSee('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO5r7uQAAAAASUVORK5CYII=', false);
+    }
 }

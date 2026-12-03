@@ -1444,59 +1444,93 @@ function precipForecast() {
             }).addTo(map);
         }
 
-        let retryStage = 0; // 0=original, 1=viirs default time, 2=modis default time
-        // Make tile errors show the base map instead of black/empty blocks.
-        // (A transparent PNG data URL)
+        // 1x1 fully transparent RGBA PNG (0,0,0,0) so failed tiles reveal the OSM base map instead of white/broken blocks.
         const transparentTile =
-            'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO5r7uQAAAAASUVORK5CYII=';
+            'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=';
 
-        const layer = L.tileLayer(tileUrl, {
-            attribution: options.attribution || 'Satellite Imagery',
-            maxZoom,
-            maxNativeZoom,
-            crossOrigin: true,
-            errorTileUrl: transparentTile
-        })
-        .on('tileerror', function (e) {
-            // If you only see the base map, your tile URL template is likely invalid.
-            console.warn('Satellite tile failed to load', { template: tileUrl, attempted: e?.tile?.src, error: e });
-
-            // True color: if a date-specific VIIRS mosaic tile 404s, fall back to TIME=default (latest available).
-            // This happens when "today" mosaics are not yet available, while TIME=default still resolves.
-            const attempted = String(e?.tile?.src || '');
-            const isViirsTrueColor = attempted.includes('/VIIRS_SNPP_CorrectedReflectance_TrueColor/');
-            const hasDatedTime = /\/default\/\d{4}-\d{2}-\d{2}\//.test(attempted);
-            const isAlreadyDefault = attempted.includes('/default/default/');
-
-            if (isViirsTrueColor && retryStage === 0 && hasDatedTime && !isAlreadyDefault) {
-                retryStage = 1;
-                try {
-                    const fallback = tileUrl.replace(/\/default\/\d{4}-\d{2}-\d{2}\//, '/default/default/');
-                    map.removeLayer(layer);
-                    const fallbackLayer = L.tileLayer(fallback, {
-                        attribution: options.attribution || 'Satellite Imagery',
-                        maxZoom,
-                        maxNativeZoom,
-                        crossOrigin: true
-                    }).addTo(map);
-
-                    // Update header time/source using the same logic (will HEAD one tile and show layer-time-actual).
-                    updateSatelliteBadge(fallback);
-                    console.info('Retried satellite layer with TIME=default', { fallback });
-
-                    // Keep logging tile errors on the fallback too.
-                    fallbackLayer.on('tileerror', (e2) => {
-                        console.warn('Satellite tile failed to load (fallback)', { template: fallback, attempted: e2?.tile?.src, error: e2 });
-                    });
-                } catch (err) {
-                    console.warn('Failed to retry satellite layer with TIME=default', err);
+        // Build an ordered fallback chain for NASA GIBS layers when the primary satellite/date returns 404.
+        // Keeps the configured primary layer (e.g. VIIRS SNPP) first, falling back to VIIRS NOAA-20 / MODIS Aqua
+        // on the same date before falling back to TIME=default.
+        const buildSatelliteFallbackUrls = (primaryUrl) => {
+            const candidates = [];
+            const pushUnique = (u) => {
+                if (u && u !== primaryUrl && !candidates.includes(u)) {
+                    candidates.push(u);
                 }
-                return;
+            };
+
+            let alternateLayerUrl = null;
+            if (primaryUrl.includes('/VIIRS_SNPP_CorrectedReflectance_TrueColor/')) {
+                alternateLayerUrl = primaryUrl.replace(
+                    '/VIIRS_SNPP_CorrectedReflectance_TrueColor/',
+                    '/VIIRS_NOAA20_CorrectedReflectance_TrueColor/'
+                );
+            } else if (primaryUrl.includes('/MODIS_Terra_Cloud_Top_Temp_Night_v6.1_NRT/')) {
+                alternateLayerUrl = primaryUrl
+                    .replace('/all/MODIS_Terra_Cloud_Top_Temp_Night_v6.1_NRT/', '/best/MODIS_Aqua_Cloud_Top_Temp_Night/')
+                    .replace('/MODIS_Terra_Cloud_Top_Temp_Night_v6.1_NRT/', '/MODIS_Aqua_Cloud_Top_Temp_Night/');
+            } else if (primaryUrl.includes('/MODIS_Terra_Cloud_Top_Temp_Night/')) {
+                alternateLayerUrl = primaryUrl.replace(
+                    '/MODIS_Terra_Cloud_Top_Temp_Night/',
+                    '/MODIS_Aqua_Cloud_Top_Temp_Night/'
+                );
             }
 
-            // (No further fallback here; {time_auto} logic below is the preferred fix.)
-        })
-        .addTo(map);
+            const datePattern = /\/default\/\d{4}-\d{2}-\d{2}\//;
+
+            if (alternateLayerUrl) {
+                pushUnique(alternateLayerUrl);
+                if (datePattern.test(alternateLayerUrl)) {
+                    pushUnique(alternateLayerUrl.replace(datePattern, '/default/default/'));
+                }
+            }
+
+            if (datePattern.test(primaryUrl)) {
+                pushUnique(primaryUrl.replace(datePattern, '/default/default/'));
+            }
+
+            return candidates;
+        };
+
+        let activeLayer = null;
+
+        const mountTileLayer = (url, fallbacks) => {
+            let advanced = false;
+
+            const tileLayer = L.tileLayer(url, {
+                attribution: options.attribution || 'Satellite Imagery',
+                maxZoom,
+                maxNativeZoom,
+                crossOrigin: true,
+                errorTileUrl: transparentTile
+            }).on('tileerror', function (e) {
+                // Note: Leaflet replaces e.tile.src with errorTileUrl before emitting tileerror,
+                // so inspect the layer's configured `url` rather than `e.tile.src`.
+                console.warn('Satellite tile failed to load', { template: url, error: e });
+
+                if (advanced || fallbacks.length === 0) {
+                    return;
+                }
+                advanced = true;
+
+                const [nextUrl, ...remaining] = fallbacks;
+                try {
+                    if (activeLayer) {
+                        map.removeLayer(activeLayer);
+                    }
+                    activeLayer = mountTileLayer(nextUrl, remaining);
+                    updateSatelliteBadge(nextUrl);
+                    console.info('Switched satellite layer to fallback', { from: url, fallback: nextUrl });
+                } catch (err) {
+                    console.warn('Failed to switch satellite layer to fallback', { nextUrl, err });
+                }
+            }).addTo(map);
+
+            return tileLayer;
+        };
+
+        const initialLayer = mountTileLayer(tileUrl, buildSatelliteFallbackUrls(tileUrl));
+        activeLayer = initialLayer;
 
         // If the template used {time_auto}, we initially use yesterday (more complete),
         // then probe "today" for a tile near the station; if it exists, swap to today.
@@ -1517,7 +1551,7 @@ function precipForecast() {
 
                 fetch(probeUrl, { method: 'HEAD' })
                     .then(res => {
-                        if (!res.ok) return;
+                        if (!res.ok || activeLayer !== initialLayer) return;
                         // Some "best available" WMTS layers (e.g. NASA GIBS VIIRS true
                         // color) return a tiny, near-solid-black placeholder tile
                         // (typically 1-2 KB) when today's mosaic hasn't finished
@@ -1534,18 +1568,11 @@ function precipForecast() {
                         }
                         // swap to today
                         const todayUrl = normalizeTileUrlTemplate(probeTemplate); // {time_today} -> today
-                        map.removeLayer(layer);
-                        const todayLayer = L.tileLayer(todayUrl, {
-                            attribution: options.attribution || 'Satellite Imagery',
-                            maxZoom,
-                            maxNativeZoom,
-                            crossOrigin: true,
-                            errorTileUrl: transparentTile
-                        }).addTo(map);
+                        if (activeLayer) {
+                            map.removeLayer(activeLayer);
+                        }
+                        activeLayer = mountTileLayer(todayUrl, buildSatelliteFallbackUrls(todayUrl));
                         updateSatelliteBadge(todayUrl);
-                        todayLayer.on('tileerror', (e2) => {
-                            console.warn('Satellite tile failed to load (today)', { template: todayUrl, attempted: e2?.tile?.src, error: e2 });
-                        });
                         console.info('Satellite {time_auto}: upgraded to today', { probeUrl, today });
                     })
                     .catch(() => {});
