@@ -9,7 +9,7 @@ class UnitFormatter
     public function temperature(float $celsius, string $units, ?string $locale = null): string
     {
         $value = $units === 'imperial' ? ($celsius * 9 / 5 + 32) : $celsius;
-        $suffix = $units === 'imperial' ? 'F' : 'C';
+        $suffix = '°' . ($units === 'imperial' ? 'F' : 'C');
         $decimals = (int) Setting::getValue('display.temperature_decimals', 1);
 
         return $this->format($value, $decimals, $locale) . ' ' . $suffix;
