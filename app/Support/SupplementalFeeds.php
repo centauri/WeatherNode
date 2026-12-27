@@ -60,7 +60,7 @@ final class SupplementalFeeds
         'wind_direction' => ['label' => 'Wind direction', 'kind' => 'number', 'unit' => '°'],
         'wind_speed_avg_10m' => ['label' => 'Wind speed (10m avg)', 'kind' => 'wind', 'unit' => 'km/h'],
         'wind_direction_avg_10m' => ['label' => 'Wind direction (10m avg)', 'kind' => 'number', 'unit' => '°'],
-        'rain_rate' => ['label' => 'Rain rate', 'kind' => 'rain', 'unit' => 'mm'],
+        'rain_rate' => ['label' => 'Rain rate', 'kind' => 'rain_rate', 'unit' => 'mm/h'],
         'rain_hourly' => ['label' => 'Rain hourly', 'kind' => 'rain', 'unit' => 'mm'],
         'rain_daily' => ['label' => 'Rain daily', 'kind' => 'rain', 'unit' => 'mm'],
         'rain_weekly' => ['label' => 'Rain weekly', 'kind' => 'rain', 'unit' => 'mm'],
@@ -88,6 +88,60 @@ final class SupplementalFeeds
         'leaf_wetness' => ['prefix' => 'leaf_wetness_', 'max' => 8, 'kind' => 'number', 'unit' => '%', 'label' => 'Leaf wetness'],
         'leak' => ['prefix' => 'leak_ch', 'max' => 4, 'kind' => 'state', 'unit' => '', 'label' => 'Leak'],
     ];
+
+    /**
+     * What a column can hold, by the start of its name. The first match counts.
+     * Wider than any real reading, but a broken sensor or a wrong mapping falls
+     * outside, and strict MySQL would refuse the whole reading over it.
+     *
+     * @var array<string, array{0: float, 1: float}>
+     */
+    private const RANGES = [
+        'temp' => [-100, 150], 'soil_temp' => [-100, 150], 'water_temperature' => [-100, 150], 'dew_point' => [-100, 150],
+        'humidity' => [0, 100], 'soil_moisture' => [0, 100], 'leaf_wetness' => [0, 100],
+        'pressure' => [300, 1200],
+        'wind_direction' => [0, 360], 'wind' => [0, 500],
+        'rain' => [0, 50000],
+        'uv_index' => [0, 50], 'solar_radiation' => [0, 3000], 'lux' => [0, 500000],
+        'co2' => [0, 100000], 'pm' => [0, 10000],
+    ];
+
+    /**
+     * Only the measurements of a parsed upload, without its time and the
+     * details of the station itself.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public static function sensorFields(array $data): array
+    {
+        return array_filter(
+            array_diff_key($data, array_flip([
+                'recorded_at', 'station_type', 'station_model', 'station_runtime', 'station_freq', 'battery_status',
+            ])),
+            static fn (mixed $value): bool => $value !== null && $value !== []
+        );
+    }
+
+    /**
+     * Whether a feed value fits the column it is mapped to.
+     */
+    public static function accepts(string $column, mixed $value): bool
+    {
+        if (str_starts_with($column, 'leak_')) {
+            return is_bool($value) || $value === 0 || $value === 1;
+        }
+        if (! is_int($value) && ! is_float($value)) {
+            return false;
+        }
+        foreach (self::RANGES as $prefix => [$min, $max]) {
+            if (str_starts_with($column, $prefix)) {
+                return $value >= $min && $value <= $max;
+            }
+        }
+
+        return false;
+    }
 
     /**
      * @return list<array<string, mixed>>
@@ -257,12 +311,14 @@ final class SupplementalFeeds
         array $occupancy,
         array $channels,
     ): array {
-        $field = self::normalizeFieldName($sourceField);
+        // greenhouse.temp is a temperature, but not the main outdoor one.
+        $nested = str_contains($sourceField, '.');
+        $field = self::normalizeFieldName($nested ? substr($sourceField, strrpos($sourceField, '.') + 1) : $sourceField);
         $kindMeta = self::inferKind($field, $value);
 
         if (isset(self::PRIMARY_FILLABLE[$field])) {
             $meta = self::PRIMARY_FILLABLE[$field];
-            if (($occupancy[$field]['available'] ?? false) === true) {
+            if (! $nested && ($occupancy[$field]['available'] ?? false) === true) {
                 return [
                     'destination' => self::DESTINATION_PRIMARY_FILL,
                     'target' => $field,
@@ -277,7 +333,7 @@ final class SupplementalFeeds
                 'target' => null,
                 'kind' => $meta['kind'],
                 'unit' => $meta['unit'],
-                'label' => __($meta['label']),
+                'label' => $nested ? self::headline($sourceField) : __($meta['label']),
             ];
         }
 
@@ -324,33 +380,73 @@ final class SupplementalFeeds
             'target' => null,
             'kind' => $kindMeta['kind'],
             'unit' => $kindMeta['unit'],
-            'label' => Str::headline(str_replace(['.', '_'], ' ', $sourceField)),
+            'label' => self::headline($sourceField),
         ];
     }
 
+    private static function headline(string $sourceField): string
+    {
+        return Str::headline(str_replace(['.', '_'], ' ', $sourceField));
+    }
+
     /**
-     * Labels from supplemental channel mappings, keyed by weather_readings column.
+     * Labels for the channels that a feed really filled in this reading. A
+     * channel the primary reports keeps the label of the primary.
      *
+     * @param  array<string, array{feed: string, field: string}>  $sources  From extra_sensors.supplemental_channels
      * @return array<string, string>
      */
-    public static function channelLabels(): array
+    public static function channelLabels(array $sources): array
     {
         $labels = [];
-        foreach (self::enabled() as $feed) {
-            foreach ($feed['mappings'] ?? [] as $mapping) {
-                if (($mapping['destination'] ?? '') !== self::DESTINATION_CHANNEL) {
-                    continue;
+        foreach (self::all() as $feed) {
+            foreach ($feed['mappings'] as $mapping) {
+                $target = (string) $mapping['target'];
+                $source = $sources[$target] ?? null;
+                if ($mapping['destination'] === self::DESTINATION_CHANNEL
+                    && $source === ['feed' => $feed['id'], 'field' => $mapping['source_field']]) {
+                    $labels[$target] = $mapping['label'] !== '' ? $mapping['label'] : $mapping['source_field'];
                 }
-                $target = (string) ($mapping['target'] ?? '');
-                $label = trim((string) ($mapping['label'] ?? ''));
-                if ($target === '' || $label === '') {
-                    continue;
-                }
-                $labels[$target] = $label;
             }
         }
 
         return $labels;
+    }
+
+    /**
+     * Humidity channels that belong to the temperature with the same number:
+     * both from the primary, or both from the same sensor of one feed.
+     *
+     * @param  array<string, mixed>  $temps
+     * @param  array<string, mixed>  $humidities
+     * @param  array<string, array{feed: string, field: string}>  $sources
+     * @return list<string>
+     */
+    public static function pairedHumidities(array $temps, array $humidities, array $sources): array
+    {
+        return array_values(array_filter(
+            array_map('strval', array_keys($humidities)),
+            static function (string $column) use ($temps, $sources): bool {
+                $temp = 'temp_'.substr($column, strlen('humidity_'));
+
+                return isset($temps[$temp]) && self::sensorOf($sources[$temp] ?? null) === self::sensorOf($sources[$column] ?? null);
+            }
+        ));
+    }
+
+    /**
+     * extraTemp3 and extraHumid3 of one feed are the same sensor, and so are
+     * greenhouse.temp and greenhouse.humidity.
+     *
+     * @param  array{feed: string, field: string}|null  $source
+     */
+    private static function sensorOf(?array $source): string
+    {
+        if ($source === null) {
+            return 'primary';
+        }
+
+        return $source['feed'].':'.preg_replace('/extra|out|temp(erature)?|hum(id(ity)?)?|[_-]/', '', strtolower($source['field']));
     }
 
     /**
@@ -405,6 +501,9 @@ final class SupplementalFeeds
         }
         if (str_contains($lower, 'wind') && ! str_contains($lower, 'dir')) {
             return ['kind' => 'wind', 'unit' => 'km/h'];
+        }
+        if (str_contains($lower, 'rain') && str_contains($lower, 'rate')) {
+            return ['kind' => 'rain_rate', 'unit' => 'mm/h'];
         }
         if (str_contains($lower, 'rain')) {
             return ['kind' => 'rain', 'unit' => 'mm'];

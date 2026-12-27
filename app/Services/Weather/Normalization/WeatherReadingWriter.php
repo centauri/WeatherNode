@@ -7,6 +7,7 @@ use App\Services\Weather\Supplemental\SupplementalSensorMerger;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 
 class WeatherReadingWriter
 {
@@ -19,7 +20,12 @@ class WeatherReadingWriter
         }
 
         if ($mergeSupplemental) {
-            $reading = app(SupplementalSensorMerger::class)->merge($reading);
+            try {
+                $reading = app(SupplementalSensorMerger::class)->merge($reading);
+            } catch (\Throwable $e) {
+                // An extra feed must never cost the station its own reading.
+                Log::error('Additional sensor feeds could not be merged', ['error' => $e->getMessage()]);
+            }
         }
 
         $reading = WeatherDerivedMetrics::apply($reading);

@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Weather\Supplemental;
 
+use App\Models\Setting;
+use App\Services\Weather\EcowittCloudApi;
 use App\Services\Weather\EcowittCloudParser;
-use App\Services\Weather\EcowittService;
 use App\Services\Weather\LocalFiles\LocalFileSourceService;
 use App\Services\Weather\Sources\AmbientWeatherAdapter;
 use App\Services\Weather\Sources\NetatmoAdapter;
@@ -23,6 +24,9 @@ use Illuminate\Support\Facades\Log;
  */
 final class SupplementalFeedPoller
 {
+    /** The primary fetch waits for the feeds, and the next run is a minute away. */
+    private const MAX_SECONDS = 20;
+
     public function __construct(
         private readonly SupplementalFeedStore $store,
         private readonly LocalFileSourceService $localFiles,
@@ -37,13 +41,25 @@ final class SupplementalFeedPoller
         $polled = 0;
         $failed = 0;
 
-        foreach (SupplementalFeeds::enabled() as $feed) {
+        // Feeds that failed last time go last, so they cannot use up the time.
+        $feeds = SupplementalFeeds::enabled();
+        usort($feeds, fn (array $a, array $b): int => ($this->store->error($a['id']) !== null) <=> ($this->store->error($b['id']) !== null));
+        $startedAt = now();
+
+        foreach ($feeds as $feed) {
             $type = (string) ($feed['type'] ?? '');
             if (in_array($type, [
                 SupplementalFeeds::TYPE_JSON_PUSH,
                 SupplementalFeeds::TYPE_WU_PUSH,
                 SupplementalFeeds::TYPE_ECOWITT_PUSH,
             ], true)) {
+                continue;
+            }
+
+            if (abs($startedAt->diffInSeconds(now())) >= self::MAX_SECONDS) {
+                Log::warning('Supplemental feed skipped, the other feeds took too long', ['feed' => $feed['id']]);
+                $failed++;
+
                 continue;
             }
 
@@ -174,14 +190,15 @@ final class SupplementalFeedPoller
      */
     private function fetchEcowittCloud(): ?array
     {
-        $data = app(EcowittService::class)->fetchRealTimeData();
-        if ($data === null) {
-            return null;
+        // Not through EcowittService: that follows the primary source, and gives
+        // nothing when the primary is not the Ecowitt cloud.
+        $api = EcowittCloudApi::fromSettings();
+        $mac = trim((string) Setting::getValue('ecowitt.mac_address', ''));
+        if (! $api->hasKeys() || $mac === '') {
+            throw new \RuntimeException('Enter the application key, API key and MAC address on the Ecowitt settings page.');
         }
 
-        // Cloud responses are grouped; saveReading's parser path is heavy. Prefer
-        // the cloud parser so fields match WeatherNode columns.
-        return app(EcowittCloudParser::class)->parse($data);
+        return app(EcowittCloudParser::class)->parse($api->realTime($mac));
     }
 
     private function isSafeUrl(string $url): bool

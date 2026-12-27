@@ -191,6 +191,68 @@ class SensorFeedsControllerTest extends TestCase
         );
     }
 
+    public function test_discover_lists_nested_sensors_apart(): void
+    {
+        $this->saveFeed();
+        $this->postJson('/api/sensors/push/abc', ['greenhouse' => ['temperature' => 18], 'shed' => ['temperature' => 7]])->assertOk();
+
+        $fields = $this->discover();
+
+        $this->assertSame(['greenhouse.temperature', 'shed.temperature'], array_column($fields, 'source_field'));
+        $this->assertSame(['Greenhouse Temperature', 'Shed Temperature'], array_column($fields, 'label'));
+        $this->assertSame(['more_sensors', 'more_sensors'], array_column($fields, 'destination'));
+    }
+
+    public function test_discover_keeps_a_rain_rate_a_rate(): void
+    {
+        WeatherReading::query()->create(['recorded_at' => now(), 'rain_rate' => 0]);
+        $this->saveFeed();
+        $this->postJson('/api/sensors/push/abc', ['rainRate' => 12])->assertOk();
+
+        $this->assertSame(['rain_rate', 'mm/h'], [$this->discover()[0]['kind'], $this->discover()[0]['unit']]);
+    }
+
+    public function test_two_sensors_cannot_share_a_channel(): void
+    {
+        $this->saveFeed();
+        SupplementalFeeds::save(['id' => 'other', 'mappings' => [$this->channelMapping('temp_1', 'temp_8', 'Attic')]]);
+        $save = fn (array ...$mappings) => $this->actingAs($this->admin)->post(
+            route('admin.settings.sensor-feeds.update', 'feed1'),
+            ['name' => 'JSON', 'enabled' => '1', 'stale_minutes' => 15, 'mappings' => $mappings]
+        );
+        $first = $this->channelMapping('temp_1', 'temp_4', 'Greenhouse');
+
+        $save($first, $this->channelMapping('temp_2', 'temp_4', 'Shed'))->assertSessionHasErrors('mappings.1.target');
+        $save($this->channelMapping('temp_2', 'temp_8', 'Shed'))->assertSessionHasErrors('mappings.0.target');
+        $save($first, ['enabled' => '0'] + $this->channelMapping('temp_2', 'temp_4', 'Shed'))->assertSessionHasNoErrors();
+        $save($first)->assertSessionHasNoErrors();
+    }
+
+    public function test_a_new_url_drops_the_values_of_the_old_one(): void
+    {
+        SupplementalFeeds::save(['id' => 'pull', 'type' => SupplementalFeeds::TYPE_JSON_PULL, 'config' => ['url' => 'http://192.168.1.10/a.json']]);
+        $store = app(SupplementalFeedStore::class);
+        $store->put('pull', ['temp_1' => 21.4]);
+        $save = fn (string $url) => $this->actingAs($this->admin)->post(
+            route('admin.settings.sensor-feeds.update', 'pull'),
+            ['name' => 'Pull', 'enabled' => '1', 'stale_minutes' => 15, 'config' => ['url' => $url]]
+        )->assertSessionHasNoErrors();
+
+        $save('http://192.168.1.10/a.json');
+        $this->assertNotNull($store->get('pull'));
+        $save('http://192.168.1.10/b.json');
+        $this->assertNull($store->get('pull'));
+    }
+
+    public function test_an_ecowitt_feed_shows_an_address_with_its_own_key(): void
+    {
+        $this->actingAs($this->admin)->post(route('admin.settings.sensor-feeds.store'), ['name' => 'Shed', 'type' => SupplementalFeeds::TYPE_ECOWITT_PUSH]);
+        $token = SupplementalFeeds::all()[0]['config']['token'];
+
+        $this->assertSame(24, strlen($token));
+        $this->actingAs($this->admin)->get(route('admin.settings.sensor-feeds'))->assertSee("/api/ecowitt/receive/{$token}");
+    }
+
     public function test_a_channel_mapping_needs_a_target(): void
     {
         $this->saveFeed();

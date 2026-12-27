@@ -120,6 +120,14 @@ final class JsonSensorPayloadParser
                 continue;
             }
 
+            // A nested key keeps its path: greenhouse.temp and shed.temp are two
+            // sensors, and neither is the main outdoor temperature.
+            if (str_contains($normalizedKey, '.')) {
+                $out[(string) $key] = $converted;
+
+                continue;
+            }
+
             $out[$column] = $converted;
             // Keep the original key too so mappings that use WeeWX names still match.
             if ($column !== $normalizedKey && ! array_key_exists($normalizedKey, $out)) {
@@ -202,7 +210,7 @@ final class JsonSensorPayloadParser
             if (is_bool($value)) {
                 return [$value, $unit];
             }
-            if (is_numeric($value)) {
+            if (is_numeric($value) && is_finite((float) $value)) {
                 return [(float) $value, $unit];
             }
 
@@ -212,7 +220,7 @@ final class JsonSensorPayloadParser
         if (is_bool($raw)) {
             return [$raw, null];
         }
-        if (is_numeric($raw)) {
+        if (is_numeric($raw) && is_finite((float) $raw)) {
             return [(float) $raw, null];
         }
 
@@ -237,8 +245,6 @@ final class JsonSensorPayloadParser
     {
         $key = strtolower(str_replace(['-', ' '], '_', $key));
 
-        // Drop nesting prefixes like sensors.greenhouse.temp -> keep last segment for aliases,
-        // but also keep dotted form for mapping.
         return $key;
     }
 
@@ -256,10 +262,6 @@ final class JsonSensorPayloadParser
         if (isset(self::ALIASES[$last])) {
             return self::ALIASES[$last];
         }
-        if (isset(self::ALIASES[$key])) {
-            return self::ALIASES[$key];
-        }
-
         if (preg_match('/^(extra)?temp(?:erature)?[_]?(\d+)$/', $last, $m)) {
             return 'temp_'.(int) $m[2];
         }
@@ -282,7 +284,7 @@ final class JsonSensorPayloadParser
             return 'leak_ch'.(int) $m[1];
         }
 
-        return $key;
+        return $last;
     }
 
     private function convert(string $column, float|int|bool $value, string $units): float|int|bool|null

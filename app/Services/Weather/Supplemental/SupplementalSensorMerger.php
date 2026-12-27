@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Weather\Supplemental;
 
 use App\Support\SupplementalFeeds;
+use Carbon\CarbonInterface;
 
 /**
  * Merges fresh Additional Sensor Feed snapshots into a primary reading array
@@ -46,15 +47,21 @@ final class SupplementalSensorMerger
             return $reading;
         }
 
+        // Fresh now, and measured around the same time as the reading: a station
+        // that sends yesterday's data late must not get today's feed values.
         $staleMinutes = max(1, (int) ($feed['stale_minutes'] ?? 15));
-        $age = (int) round(abs(now()->diffInMinutes($snapshot['received_at'])));
-        if ($age >= $staleMinutes) {
-            return $reading;
+        $recordedAt = ($reading['recorded_at'] ?? null) instanceof CarbonInterface ? $reading['recorded_at'] : now();
+        foreach ([now(), $recordedAt] as $moment) {
+            if ((int) round(abs($moment->diffInMinutes($snapshot['received_at']))) >= $staleMinutes) {
+                return $reading;
+            }
         }
 
         $fields = $snapshot['fields'];
         $supplemental = is_array($reading['extra_sensors'] ?? null) ? $reading['extra_sensors'] : [];
         $supplementalList = is_array($supplemental['supplemental'] ?? null) ? $supplemental['supplemental'] : [];
+
+        $channelSources = is_array($supplemental['supplemental_channels'] ?? null) ? $supplemental['supplemental_channels'] : [];
 
         foreach ($feed['mappings'] ?? [] as $mapping) {
             if (! is_array($mapping) || ! ($mapping['enabled'] ?? true)) {
@@ -88,7 +95,7 @@ final class SupplementalSensorMerger
                 if (! isset(SupplementalFeeds::PRIMARY_FILLABLE[$column])) {
                     continue;
                 }
-                if ($this->isFilled($reading, $column)) {
+                if ($this->isFilled($reading, $column) || ! SupplementalFeeds::accepts($column, $value)) {
                     continue;
                 }
                 $reading[$column] = $value;
@@ -107,10 +114,11 @@ final class SupplementalSensorMerger
                 if ($column === '' || ! $this->isChannelColumn($column)) {
                     continue;
                 }
-                if ($this->isFilled($reading, $column)) {
+                if ($this->isFilled($reading, $column) || ! SupplementalFeeds::accepts($column, $value)) {
                     continue;
                 }
                 $reading[$column] = $value;
+                $channelSources[$column] = ['feed' => $feedId, 'field' => $sourceField];
 
                 continue;
             }
@@ -140,6 +148,11 @@ final class SupplementalSensorMerger
 
         if ($supplementalList !== []) {
             $supplemental['supplemental'] = array_values($supplementalList);
+        }
+        if ($channelSources !== []) {
+            $supplemental['supplemental_channels'] = $channelSources;
+        }
+        if ($supplemental !== []) {
             $reading['extra_sensors'] = $supplemental;
         }
 

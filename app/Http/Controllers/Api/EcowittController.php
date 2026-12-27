@@ -34,10 +34,16 @@ class EcowittController extends Controller
         ?string $token = null,
     ) {
         try {
-            $isPrimaryPush = EcowittSource::current() === EcowittSource::PUSH;
-            $supplementalFeed = $isPrimaryPush ? null : $this->matchingSupplementalFeed();
+            // A second console uses the address of its feed. That key says which
+            // feed it is for, whatever the primary live data source is.
+            $supplementalFeed = $this->supplementalFeedFor((string) $token);
 
-            if (! $isPrimaryPush && $supplementalFeed === null) {
+            // Off means off: its console must not turn into the primary station.
+            if ($supplementalFeed !== null && ! $supplementalFeed['enabled']) {
+                return response('This additional feed is turned off', 403);
+            }
+
+            if ($supplementalFeed === null && EcowittSource::current() !== EcowittSource::PUSH) {
                 Log::warning('Ecowitt: push received but Ecowitt is not the primary source and no supplemental feed matches', [
                     'ip' => $request->ip(),
                 ]);
@@ -46,7 +52,7 @@ class EcowittController extends Controller
             }
 
             $secureMode = (bool) Setting::getValue('ecowitt.secure_mode', false);
-            if ($secureMode) {
+            if ($secureMode && $supplementalFeed === null) {
                 $expectedToken = trim((string) Setting::getValue('ecowitt.secure_token', ''));
                 if ($expectedToken === '') {
                     Log::error('Ecowitt: Secure mode enabled but endpoint token is missing');
@@ -95,8 +101,11 @@ class EcowittController extends Controller
 
             $incomingPasskey = trim((string) $request->input('PASSKEY', ''));
 
-            // Secure mode: strict passkey requirement (no auto-learn).
-            if ($secureMode) {
+            // The stored passkey is the one of the primary console. A feed has its own key.
+            if ($supplementalFeed !== null) {
+                // Already matched by the key in the address.
+            } elseif ($secureMode) {
+                // Secure mode: strict passkey requirement (no auto-learn).
                 if ($storedPasskey === '') {
                     Log::error('Ecowitt: Secure mode enabled but passkey is missing');
                     return response('Passkey not configured', 503);
@@ -147,10 +156,7 @@ class EcowittController extends Controller
             // A supplemental gateway may have no outdoor sensor (only channel
             // sensors), so it only needs at least one value. The primary still
             // needs an outdoor temperature.
-            $fields = array_filter(
-                array_diff_key($data, ['recorded_at' => true]),
-                static fn ($value): bool => $value !== null && $value !== []
-            );
+            $fields = SupplementalFeeds::sensorFields($data);
             $hasUsableData = $supplementalFeed !== null
                 ? $fields !== []
                 : isset($data['temperature']);
@@ -198,10 +204,11 @@ class EcowittController extends Controller
     /**
      * @return array<string, mixed>|null
      */
-    private function matchingSupplementalFeed(): ?array
+    private function supplementalFeedFor(string $token): ?array
     {
-        foreach (SupplementalFeeds::enabled() as $feed) {
-            if (($feed['type'] ?? '') === SupplementalFeeds::TYPE_ECOWITT_PUSH) {
+        foreach ($token !== '' ? SupplementalFeeds::all() : [] as $feed) {
+            $expected = (string) ($feed['config']['token'] ?? '');
+            if ($feed['type'] === SupplementalFeeds::TYPE_ECOWITT_PUSH && $expected !== '' && hash_equals($expected, $token)) {
                 return $feed;
             }
         }

@@ -82,15 +82,14 @@ class WuPushController extends Controller
             return $this->reply('ERROR: Wunderground upload is not the live data source in WeatherNode', 403);
         }
 
-        $data = $parser->parse($request->all());
-        if ($data === []) {
-            $store->recordError((string) $feed['id'], 'Empty or invalid WU push payload');
+        $fields = SupplementalFeeds::sensorFields($parser->parse($request->all()));
+        if ($fields === []) {
+            $store->recordError((string) $feed['id'], 'The upload had no sensor values.');
 
             return $this->reply('invalid data', 400);
         }
 
-        unset($data['recorded_at']);
-        $store->put((string) $feed['id'], $data);
+        $store->put((string) $feed['id'], $fields);
 
         return $this->reply('success');
     }

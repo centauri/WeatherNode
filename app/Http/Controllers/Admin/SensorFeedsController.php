@@ -12,7 +12,9 @@ use App\Support\SupplementalFeeds;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 /**
@@ -152,6 +154,15 @@ class SensorFeedsController extends Controller
             ];
         }
 
+        if ($validated['enabled'] ?? false) {
+            $this->rejectSharedChannels($mappings, $id);
+        }
+
+        // Values from the old address or file do not belong to the new one.
+        if ($config !== $feed['config'] && in_array($feed['type'], [SupplementalFeeds::TYPE_JSON_PULL, SupplementalFeeds::TYPE_LOCAL_FILE], true)) {
+            $this->store->forget($id);
+        }
+
         SupplementalFeeds::save([
             ...$feed,
             'name' => $validated['name'],
@@ -165,6 +176,39 @@ class SensorFeedsController extends Controller
             ->route('admin.settings.sensor-feeds')
             ->with('success', __('Feed settings saved.'))
             ->with('focus_feed', $id);
+    }
+
+    /**
+     * A channel holds one value per reading, so a second sensor on it would
+     * never show up.
+     *
+     * @param  list<array<string, mixed>>  $mappings
+     */
+    private function rejectSharedChannels(array $mappings, string $id): void
+    {
+        $taken = [];
+        foreach (SupplementalFeeds::enabled() as $other) {
+            foreach ($other['id'] === $id ? [] : $other['mappings'] as $mapping) {
+                if ($mapping['enabled'] && $mapping['destination'] === SupplementalFeeds::DESTINATION_CHANNEL) {
+                    $taken[$mapping['target']] = true;
+                }
+            }
+        }
+
+        foreach ($mappings as $index => $mapping) {
+            if (! $mapping['enabled'] || $mapping['destination'] !== SupplementalFeeds::DESTINATION_CHANNEL) {
+                continue;
+            }
+            if (isset($taken[$mapping['target']])) {
+                throw ValidationException::withMessages([
+                    "mappings.{$index}.target" => __('Channel :channel is used by more than one sensor. Pick another channel for :field.', [
+                        'channel' => $mapping['target'],
+                        'field' => $mapping['source_field'],
+                    ]),
+                ]);
+            }
+            $taken[$mapping['target']] = true;
+        }
     }
 
     public function destroy(string $id): RedirectResponse
@@ -322,7 +366,8 @@ class SensorFeedsController extends Controller
                 'file_path' => '',
                 'api_url' => '',
             ],
-            SupplementalFeeds::TYPE_ECOWITT_PUSH => [],
+            // Short enough for the path field of an Ecowitt console.
+            SupplementalFeeds::TYPE_ECOWITT_PUSH => ['token' => Str::random(24)],
             default => [],
         };
     }
@@ -338,7 +383,7 @@ class SensorFeedsController extends Controller
         return match ($type) {
             SupplementalFeeds::TYPE_JSON_PUSH => $base.'/api/sensors/push/'.($feed['config']['token'] ?? ''),
             SupplementalFeeds::TYPE_WU_PUSH => $base.'/api/wu/receive',
-            SupplementalFeeds::TYPE_ECOWITT_PUSH => $base.'/api/ecowitt/receive',
+            SupplementalFeeds::TYPE_ECOWITT_PUSH => $base.'/api/ecowitt/receive/'.($feed['config']['token'] ?? ''),
             default => null,
         };
     }
@@ -388,10 +433,6 @@ class SensorFeedsController extends Controller
             if ($value === null || is_array($value)) {
                 continue;
             }
-            if (str_contains((string) $key, '.') && $this->isAliasDuplicate((string) $key, $fields)) {
-                continue;
-            }
-
             $signature = $this->canonicalDiscoverKey((string) $key);
             $groups[$signature][] = (string) $key;
         }
@@ -422,21 +463,5 @@ class SensorFeedsController extends Controller
     private function canonicalDiscoverKey(string $field): string
     {
         return str_contains($field, '.') ? strtolower($field) : $this->jsonParser->columnFor($field);
-    }
-
-    /**
-     * @param  array<string, mixed>  $fields
-     */
-    private function isAliasDuplicate(string $field, array $fields): bool
-    {
-        // Skip dotted nesting keys when a shorter canonical key exists.
-        if (str_contains($field, '.')) {
-            $last = substr($field, strrpos($field, '.') + 1);
-            if (array_key_exists($last, $fields) || isset(SupplementalFeeds::PRIMARY_FILLABLE[$last])) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

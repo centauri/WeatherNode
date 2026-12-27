@@ -86,7 +86,19 @@ class JsonSensorPayloadParserTest extends TestCase
 
         $this->assertArrayHasKey('sensors.greenhouse.temp', $fields);
         $this->assertSame(21.4, $fields['sensors.greenhouse.temp']);
-        $this->assertSame(21.4, $fields['temperature']);
+        $this->assertArrayNotHasKey('temperature', $fields, 'a greenhouse is not the main outdoor sensor');
+    }
+
+    public function test_nested_values_are_converted_by_the_last_part_of_their_name(): void
+    {
+        $fields = $this->parser->parse(['units' => 'us', 'shed' => ['temperature' => 50, 'temp' => 68]]);
+
+        $this->assertSame(['shed.temperature' => 10.0, 'shed.temp' => 20.0], $fields);
+    }
+
+    public function test_a_number_too_large_to_store_is_left_out(): void
+    {
+        $this->assertSame([], $this->parser->parse(json_decode('{"dayRain": 1e999}', true)));
     }
 
     public function test_value_unit_objects(): void

@@ -184,7 +184,7 @@
                     @elseif($type === 'ecowitt_push')
                         <div class="md:col-span-2 text-sm text-gray-600 dark:text-gray-300">
                             <p>{{ __('Point a second Ecowitt Customized upload at:') }} <code class="break-all">{{ $feed['push_url'] }}</code></p>
-                            <p class="mt-1">{{ __('Passkey and security settings from the Ecowitt settings page still apply.') }}</p>
+                            <p class="mt-1">{{ __('This address holds the key of this feed. The IP and name filters from the Ecowitt settings page still apply.') }}</p>
                         </div>
                     @else
                         <div class="md:col-span-2 text-sm text-gray-600 dark:text-gray-300">
@@ -306,6 +306,7 @@ function sensorFeedEditor(config) {
             if (row.destination === 'primary_fill') {
                 return Object.entries(@json($occupancy)).map(([value, meta]) => ({
                     value,
+                    free: meta.available,
                     label: meta.label + (meta.available ? '' : ' (' + this.occupiedLabel + ')'),
                 }));
             }
@@ -315,7 +316,7 @@ function sensorFeedEditor(config) {
                     for (let i = 1; i <= meta.max; i++) {
                         const value = meta.prefix + i;
                         const free = (meta.free || []).includes(i);
-                        options.push({ value, label: meta.label + ' #' + i + (free ? '' : ' (' + this.occupiedLabel + ')') });
+                        options.push({ value, free, label: meta.label + ' #' + i + (free ? '' : ' (' + this.occupiedLabel + ')') });
                     }
                 });
                 return options;
@@ -330,7 +331,9 @@ function sensorFeedEditor(config) {
                 return;
             }
             if (!opts.find(o => o.value === row.target)) {
-                row.target = opts[0]?.value || '';
+                const used = this.mappings.filter(m => m !== row && m.destination === row.destination).map(m => m.target);
+                const open = opts.filter(o => !used.includes(o.value));
+                row.target = (open.find(o => o.free) || open[0] || opts[0])?.value || '';
             }
         },
 

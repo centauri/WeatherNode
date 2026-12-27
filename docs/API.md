@@ -312,6 +312,8 @@ When secure receiver mode is enabled, use the configured path token:
 https://weather.example.com/api/ecowitt/receive/YOUR_RECEIVER_TOKEN
 ```
 
+A second console can fill an Additional Sensor Feed of type **Ecowitt push**. The feed page shows its own address, which ends with the key of that feed. The passkey and the secure receiver token are not checked there, but the IP and name filters are.
+
 Ecowitt sends form data containing fields such as `tempf`, `humidity`, `baromrelin`, `windspeedmph`, `winddir`, `rainratein`, and `solarradiation`. WeatherNode converts incoming imperial values to canonical metric values before storage.
 
 The receiver returns plain text:
@@ -320,7 +322,7 @@ The receiver returns plain text:
 | --- | --- | --- |
 | 200 | `OK` | Reading accepted |
 | 400 | `Invalid data` | The payload did not contain a usable reading |
-| 403 | Plain-text reason | Token, passkey, source IP, or station filter rejected the push |
+| 403 | Plain-text reason | Token, passkey, source IP, or station filter rejected the push, or Ecowitt push is not the live data source |
 | 503 | Plain-text reason | Secure receiver settings are incomplete |
 
 ### Wunderground upload receiver
@@ -365,7 +367,7 @@ curl -X POST https://weather.example.com/api/sensors/push/YOUR_FEED_TOKEN \
 
 `dateTime` is when the values were measured, as a Unix time or a date such as `2026-12-27T12:00:00Z`. `timestamp` and `recorded_at` work too. WeatherNode stops using values that are older than the feed's **Stale after** setting. Without a time, it counts from the moment the push arrives, so a script that keeps sending an old file looks fresh.
 
-Set `units` to `metric` (the default) or `us`. A single field can also carry its own unit, for example `{"extraTemp1": {"value": 70.5, "unit": "F"}}`. Nested objects are flattened, so `{"greenhouse": {"temp": 21.4}}` shows up as `greenhouse.temp`.
+Set `units` to `metric` (the default) or `us`. A single field can also carry its own unit, for example `{"extraTemp1": {"value": 70.5, "unit": "F"}}`. Nested objects are flattened, so `{"greenhouse": {"temp": 21.4}}` shows up as `greenhouse.temp`. Values that cannot be real, such as 99999 °C, are not stored in a station slot or channel.
 
 The receiver returns plain text:
 

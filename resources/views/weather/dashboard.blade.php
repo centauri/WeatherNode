@@ -336,14 +336,19 @@
         if ($ssrWidgetFlags['extra_temps']) {
             $lines = [];
             $ssrHumidities = (array) ($ssrExtraSensors['humidities'] ?? []);
+            $ssrHumidityPairs = (array) ($ssrExtraSensors['humidity_pairs'] ?? []);
+            $ssrExtraLabels = (array) ($ssrDashboard['extra_sensor_labels'] ?? []);
             foreach (array_slice((array) ($ssrExtraSensors['temps'] ?? []), 0, 4, true) as $key => $temp) {
-                $channel = preg_replace('/\D+/', '', (string) $key);
-                $humidity = $ssrHumidities["humidity_{$channel}"] ?? $ssrHumidities[$channel] ?? null;
-                $line = (string) $key . ': ' . (is_numeric($temp) ? round((float) $temp, 1) . '°C' : '--');
+                $humidityKey = str_replace('temp_', 'humidity_', (string) $key);
+                $humidity = in_array($humidityKey, $ssrHumidityPairs, true) ? ($ssrHumidities[$humidityKey] ?? null) : null;
+                $line = ($ssrExtraLabels['temps'][$key] ?? $key) . ': ' . (is_numeric($temp) ? round((float) $temp, 1) . '°C' : '--');
                 if ($humidity !== null && is_numeric($humidity)) {
                     $line .= ' · ' . (int) round((float) $humidity) . '%';
                 }
                 $lines[] = $line;
+            }
+            foreach (array_slice(array_diff_key($ssrHumidities, array_flip($ssrHumidityPairs)), 0, 4, true) as $key => $humidity) {
+                $lines[] = ($ssrExtraLabels['humidities'][$key] ?? $key) . ': ' . (int) round((float) $humidity) . '%';
             }
             $ssrHybridCards[] = ['id' => 'extra_temps', 'title' => __('Extra Sensors'), 'lines' => $lines ?: [__('No extra temperature sensors')]];
         }
