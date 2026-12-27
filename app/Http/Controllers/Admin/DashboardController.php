@@ -4,12 +4,14 @@ namespace App\Http\Controllers\Admin;
 
 use App\Support\BatteryStatus;
 use App\Support\LiveSource;
+use App\Support\SupplementalFeeds;
 use App\Http\Controllers\Controller;
 use App\Models\WeatherReading;
 use App\Models\DailySummary;
 use App\Models\Setting;
 use App\Models\User;
 use App\Services\Weather\SensorTrackerService;
+use App\Services\Weather\Supplemental\SupplementalFeedStore;
 use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
@@ -56,6 +58,17 @@ class DashboardController extends Controller
 
         $liveSource = LiveSource::card();
 
+        $store = app(SupplementalFeedStore::class);
+        $supplementalFeeds = [];
+        foreach (SupplementalFeeds::all() as $feed) {
+            $supplementalFeeds[] = [
+                'id' => $feed['id'],
+                'name' => $feed['name'],
+                'enabled' => (bool) ($feed['enabled'] ?? false),
+                'health' => $store->health($feed),
+            ];
+        }
+
         return view('admin.dashboard', compact(
             'stats',
             'recentReadings',
@@ -65,7 +78,8 @@ class DashboardController extends Controller
             'telemetryEnabled',
             'telemetryLastUpdated',
             'telemetryData',
-            'liveSource'
+            'liveSource',
+            'supplementalFeeds'
         ));
     }
 

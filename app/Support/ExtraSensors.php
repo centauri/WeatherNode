@@ -165,6 +165,21 @@ final class ExtraSensors
             }
         }
 
+        // Additional Sensor Feeds that map into the More Sensors card.
+        foreach ($sensors['supplemental'] ?? [] as $entry) {
+            if (! is_array($entry) || ! array_key_exists('value', $entry) || $entry['value'] === null) {
+                continue;
+            }
+            $lines[] = [
+                'label' => (string) ($entry['label'] ?? $entry['id'] ?? 'Sensor'),
+                'channel' => null,
+                'value' => $entry['value'],
+                'unit' => (string) ($entry['unit'] ?? ''),
+                'kind' => (string) ($entry['kind'] ?? 'number'),
+                'raw_label' => true,
+            ];
+        }
+
         return $lines;
     }
 

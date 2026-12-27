@@ -4,6 +4,7 @@ namespace App\Services\Dashboard;
 
 use App\Support\BatteryStatus;
 use App\Support\ExtraSensors;
+use App\Support\SupplementalFeeds;
 use App\Models\DailySummary;
 use App\Models\Setting;
 use App\Models\WeatherReading;
@@ -148,6 +149,7 @@ class DashboardPayloadService
 
         for ($i = 1; $i <= 8; $i++) {
             $readingColumns[] = "temp_{$i}";
+            $readingColumns[] = "humidity_{$i}";
             $readingColumns[] = "soil_moisture_{$i}";
             $readingColumns[] = "soil_temp_{$i}";
         }
@@ -210,10 +212,16 @@ class DashboardPayloadService
                 'lux' => $reading->lux,
             ];
 
-            // Extra temperature sensors
-            if ($reading->hasExtraTemperatureSensors()) {
+            // Extra temperature / humidity sensors
+            if ($reading->hasExtraTemperatureSensors() || $reading->hasExtraHumiditySensors()) {
                 $extraSensors = [
                     'temps' => $reading->extra_temperatures,
+                    'humidities' => $reading->extra_humidities,
+                    'humidity_pairs' => SupplementalFeeds::pairedHumidities(
+                        $reading->extra_temperatures,
+                        $reading->extra_humidities,
+                        $reading->extra_sensors['supplemental_channels'] ?? []
+                    ),
                 ];
             }
 
@@ -534,44 +542,68 @@ class DashboardPayloadService
 
         $extraSensorLabels = [
             'temps' => [],
+            'humidities' => [],
             'soil' => [],
             'pm25' => [],
             'leak' => [],
             'battery' => [],
         ];
+
+        // A channel that an Additional Sensor Feed filled gets the label of that
+        // feed. Batteries are always the primary's, so they keep theirs.
+        foreach (SupplementalFeeds::channelLabels($reading?->extra_sensors['supplemental_channels'] ?? []) as $column => $label) {
+            if (str_starts_with($column, 'temp_')) {
+                $extraSensorLabels['temps'][$column] = $label;
+            } elseif (str_starts_with($column, 'humidity_')) {
+                $extraSensorLabels['humidities'][$column] = $label;
+            } elseif (str_starts_with($column, 'soil_moisture_') || str_starts_with($column, 'soil_temp_')) {
+                $channel = preg_replace('/\D+/', '', $column);
+                $extraSensorLabels['soil'][(string) $channel] = $label;
+                $extraSensorLabels['soil']["soil_{$channel}"] = $label;
+            } elseif (str_starts_with($column, 'pm25_ch')) {
+                $channel = substr($column, 7);
+                $extraSensorLabels['pm25']["pm25_{$channel}"] = $label;
+                $extraSensorLabels['pm25']["ch{$channel}"] = $label;
+            } elseif (str_starts_with($column, 'leak_ch')) {
+                $channel = substr($column, 7);
+                $extraSensorLabels['leak']["leak_{$channel}"] = $label;
+            }
+        }
+
         for ($i = 1; $i <= 8; $i++) {
             $tempLabel = Setting::getValue("ecowitt.temp{$i}_label", '');
             if (!empty($tempLabel)) {
-                $extraSensorLabels['temps']["temp_{$i}"] = $tempLabel;
-                $extraSensorLabels['battery']["batt{$i}"] = $tempLabel;
+                $extraSensorLabels['temps']["temp_{$i}"] ??= $tempLabel;
+                $extraSensorLabels['humidities']["humidity_{$i}"] ??= $tempLabel;
+                $extraSensorLabels['battery']["batt{$i}"] ??= $tempLabel;
             }
 
             $soilLabel = Setting::getValue("ecowitt.soil{$i}_label", '');
             if (!empty($soilLabel)) {
-                $extraSensorLabels['soil'][(string) $i] = $soilLabel;
-                $extraSensorLabels['soil']["soil_{$i}"] = $soilLabel;
-                $extraSensorLabels['battery']["soilbatt{$i}"] = $soilLabel;
+                $extraSensorLabels['soil'][(string) $i] ??= $soilLabel;
+                $extraSensorLabels['soil']["soil_{$i}"] ??= $soilLabel;
+                $extraSensorLabels['battery']["soilbatt{$i}"] ??= $soilLabel;
             }
         }
 
         for ($i = 1; $i <= 4; $i++) {
             $pm25Label = Setting::getValue("ecowitt.pm25_{$i}_label", '');
             if (!empty($pm25Label)) {
-                $extraSensorLabels['pm25']["pm25_{$i}"] = $pm25Label;
-                $extraSensorLabels['pm25']["ch{$i}"] = $pm25Label;
-                $extraSensorLabels['battery']["pm25batt{$i}"] = $pm25Label;
+                $extraSensorLabels['pm25']["pm25_{$i}"] ??= $pm25Label;
+                $extraSensorLabels['pm25']["ch{$i}"] ??= $pm25Label;
+                $extraSensorLabels['battery']["pm25batt{$i}"] ??= $pm25Label;
             }
 
             $leakLabel = Setting::getValue("ecowitt.leak_{$i}_label", '');
             if (!empty($leakLabel)) {
-                $extraSensorLabels['leak']["leak_{$i}"] = $leakLabel;
-                $extraSensorLabels['battery']["leakbatt{$i}"] = $leakLabel;
+                $extraSensorLabels['leak']["leak_{$i}"] ??= $leakLabel;
+                $extraSensorLabels['battery']["leakbatt{$i}"] ??= $leakLabel;
             }
         }
 
         $co2Label = Setting::getValue('ecowitt.co2_label', '');
         if (!empty($co2Label)) {
-            $extraSensorLabels['battery']['co2_batt'] = $co2Label;
+            $extraSensorLabels['battery']['co2_batt'] ??= $co2Label;
         }
 
         return [

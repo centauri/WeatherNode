@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+- New: Additional Sensor Feeds under Settings → Additional Sensor Feeds. Add sensors from WeeWX or another source next to your primary live data source, without a second station and without overwriting the primary readings. A feed can be a JSON push, a JSON file WeatherNode fetches, a local file such as `realtime.txt`, a Wunderground or Ecowitt upload, or one of the supported cloud sources. **Discover sensors** lists what a feed sends. Each sensor can fill an empty main station slot, a free extra channel with its own label, or the More Sensors card. Values that are too old are left out, also when a source keeps serving its last file. The admin dashboard shows whether each feed is receiving data. [docs/WEEWX.md](docs/WEEWX.md) explains how to send WeeWX extra sensors such as `extraTemp1` and `extraHumid1` (#181)
+- New API endpoint `POST /api/sensors/push/{token}` takes JSON readings for an Additional Sensor Feed (#181)
+- Extra humidity channels (`humidity_1` to `humidity_8`) now show on the Extra Sensors card, next to the temperature of the same channel
+- Changed: the Ecowitt receiver (`/api/ecowitt/receive`) now only accepts uploads when Ecowitt push is the primary live data source, or when the upload uses the address of an Ecowitt push Additional Sensor Feed. Other uploads get HTTP 403. Before, uploads were saved even when another live data source was picked, which added extra readings next to the primary ones. If your Ecowitt console still uploads after you switched sources, turn off the upload, or add it as an Additional Sensor Feed and use the address that feed shows
+
 ## [2026.12.0] - 2026-12-04
 
 - Fix NASA GIBS satellite imagery showing white blocks over the map when `VIIRS_SNPP` tiles return 404. Replaced the broken opaque-white error tile with a transparent PNG, fixed the Leaflet `tileerror` handler, and added automatic fallback to `VIIRS_NOAA20` (True Color) and `MODIS_Aqua` (IR Night) before falling back to `TIME=default` (#179)

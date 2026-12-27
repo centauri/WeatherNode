@@ -74,6 +74,14 @@ class SettingsController extends Controller
             'color' => 'emerald',
             'category' => 'station',
         ],
+        'sensor-feeds' => [
+            'label' => 'Additional Sensor Feeds',
+            'description' => 'Import extra sensors from other sources alongside your primary station',
+            'icon' => 'layers',
+            'color' => 'violet',
+            'category' => 'station',
+            'custom_route' => 'admin.settings.sensor-feeds',
+        ],
         'history' => [
             'label' => 'Historical Data',
             'description' => 'Configure where historical/chart data comes from',
@@ -3944,7 +3952,7 @@ class SettingsController extends Controller
         }
 
         $writer = app(WeatherReadingWriter::class);
-        $reading = $writer->store($data);
+        $reading = $writer->store($data, 10, false);
 
         return redirect()
             ->route('admin.settings.group', 'ecowitt')

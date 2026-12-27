@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\WeatherController;
 use App\Http\Controllers\Api\EcowittController;
+use App\Http\Controllers\Api\SupplementalPushController;
 use App\Http\Controllers\Api\WuPushController;
 use App\Http\Controllers\Api\DataController;
 use App\Http\Controllers\Api\TelemetryController;
@@ -41,6 +42,17 @@ Route::get('/ecowitt/status', [EcowittController::class, 'status']);
 | URL: https://yourdomain.com/api/wu/receive
 */
 Route::match(['get', 'post'], '/wu/receive', [WuPushController::class, 'receive'])
+    ->withoutMiddleware('api.key');
+
+/*
+|--------------------------------------------------------------------------
+| Additional Sensor Feeds (JSON push)
+|--------------------------------------------------------------------------
+| Stages readings for merge into the next primary WeatherReading write.
+| URL: https://yourdomain.com/api/sensors/push/{token}
+*/
+Route::post('/sensors/push/{token}', [SupplementalPushController::class, 'receive'])
+    ->where('token', '[A-Za-z0-9_-]+')
     ->withoutMiddleware('api.key');
 
 // Weather API: same api.key middleware as other API routes; frontend sends key via window.Meteo.apiHeaders()

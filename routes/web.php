@@ -604,6 +604,13 @@ Route::prefix('admin')
         // Ecowitt data import (must be before catch-all /settings/{group} route)
         Route::post('/settings/ecowitt/import', [SettingsController::class, 'importEcowittFile'])->name('settings.ecowitt.import');
 
+        // Additional Sensor Feeds (must be before catch-all /settings/{group} route)
+        Route::get('/settings/sensor-feeds', [\App\Http\Controllers\Admin\SensorFeedsController::class, 'index'])->name('settings.sensor-feeds');
+        Route::post('/settings/sensor-feeds', [\App\Http\Controllers\Admin\SensorFeedsController::class, 'store'])->name('settings.sensor-feeds.store');
+        Route::post('/settings/sensor-feeds/{id}', [\App\Http\Controllers\Admin\SensorFeedsController::class, 'update'])->name('settings.sensor-feeds.update');
+        Route::delete('/settings/sensor-feeds/{id}', [\App\Http\Controllers\Admin\SensorFeedsController::class, 'destroy'])->name('settings.sensor-feeds.destroy');
+        Route::post('/settings/sensor-feeds/{id}/discover', [\App\Http\Controllers\Admin\SensorFeedsController::class, 'discover'])->name('settings.sensor-feeds.discover');
+
         // Catch-all settings routes (must be last)
         Route::get('/settings/{group}', [SettingsController::class, 'group'])->name('settings.group');
         Route::post('/settings/{group}', [SettingsController::class, 'update'])->name('settings.update');

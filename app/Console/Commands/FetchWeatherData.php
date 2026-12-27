@@ -15,6 +15,7 @@ use App\Services\Weather\Sources\WeatherFlowAdapter;
 use App\Services\Weather\Sources\WeatherLinkAdapter;
 use App\Services\Weather\Sources\WeatherLinkV1Adapter;
 use App\Services\Weather\Sources\WundergroundAdapter;
+use App\Services\Weather\Supplemental\SupplementalFeedPoller;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use App\Models\Setting;
@@ -32,11 +33,27 @@ class FetchWeatherData extends Command
         WeatherLinkAdapter $weatherLink,
         WeatherLinkV1Adapter $weatherLinkV1,
         AmbientWeatherAdapter $ambient,
-        WundergroundAdapter $wunderground
+        WundergroundAdapter $wunderground,
+        SupplementalFeedPoller $supplementalPoller,
     ): int
     {
         $format = Setting::getValue('livedata.format', 'ecoLcl');
         $this->info("Fetching weather data ({$format})...");
+
+        // Stage Additional Sensor Feeds before the primary write so merge-on-write
+        // sees fresh secondary values. Failures never abort the primary fetch.
+        try {
+            $supplemental = $supplementalPoller->pollAll();
+            if (($supplemental['polled'] ?? 0) > 0 || ($supplemental['failed'] ?? 0) > 0) {
+                $this->line(sprintf(
+                    'Additional feeds: %d updated, %d failed',
+                    $supplemental['polled'] ?? 0,
+                    $supplemental['failed'] ?? 0,
+                ));
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Supplemental feed poller failed', ['error' => $e->getMessage()]);
+        }
 
         // Self-healing: Check source file freshness and detect errors
         $sourceStatus = $this->checkSourceStatus($format);

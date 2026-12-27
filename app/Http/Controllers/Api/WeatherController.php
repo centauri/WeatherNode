@@ -671,6 +671,7 @@ class WeatherController extends Controller
             'rain_rate', 'rain_hourly', 'rain_daily', 'rain_weekly', 'rain_monthly', 'rain_yearly',
             'uv_index', 'solar_radiation', 'lux',
             'temp_1', 'temp_2', 'temp_3', 'temp_4', 'temp_5', 'temp_6', 'temp_7', 'temp_8',
+            'humidity_1', 'humidity_2', 'humidity_3', 'humidity_4', 'humidity_5', 'humidity_6', 'humidity_7', 'humidity_8',
             'soil_moisture_1', 'soil_moisture_2', 'soil_moisture_3', 'soil_moisture_4',
             'pm25_ch1', 'pm25_ch2', 'pm25_ch3', 'pm25_ch4', 'pm10', 'co2',
             'lightning_count', 'lightning_distance',
@@ -907,6 +908,7 @@ class WeatherController extends Controller
             ],
             'lightning' => $reading->lightning_distance !== null || $reading->lightning_count !== null,
             'extra_temps' => [],
+            'extra_humidities' => [],
             'soil_moisture' => [],
             'soil_temp' => [],
             'leaf_wetness' => [],
@@ -917,10 +919,13 @@ class WeatherController extends Controller
             'extra_sensors' => array_keys($reading->extra_sensors ?? []),
         ];
 
-        // Check extra temperature sensors
+        // Check extra temperature / humidity sensors
         for ($i = 1; $i <= 8; $i++) {
             if ($reading->{"temp_{$i}"} !== null) {
                 $sensors['extra_temps'][] = $i;
+            }
+            if ($reading->{"humidity_{$i}"} !== null) {
+                $sensors['extra_humidities'][] = $i;
             }
         }
 

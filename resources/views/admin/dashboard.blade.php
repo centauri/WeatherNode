@@ -399,7 +399,37 @@
                 <a href="{{ route('admin.settings.group', $liveSource['settingsGroup']) }}" class="text-blue-600 dark:text-blue-400 hover:underline">{{ __(':source settings', ['source' => $liveSource['name']]) }}</a>
             @endif
             <a href="{{ route('admin.settings.group', 'livedata') }}" class="text-blue-600 dark:text-blue-400 hover:underline">{{ __('Change live data source') }}</a>
+            <a href="{{ route('admin.settings.sensor-feeds') }}" class="text-blue-600 dark:text-blue-400 hover:underline">{{ __('Additional Sensor Feeds') }}</a>
         </div>
+
+        @if(!empty($supplementalFeeds))
+            <div class="mt-5 pt-4 border-t border-gray-100 dark:border-gray-700">
+                <h3 class="text-sm font-semibold text-gray-900 dark:text-white mb-2">{{ __('Additional Sensor Feeds') }}</h3>
+                <ul class="space-y-2 text-sm">
+                    @foreach($supplementalFeeds as $feed)
+                        @php
+                            $state = $feed['health']['state'] ?? 'waiting';
+                            [$feedText, $feedDot] = match ($state) {
+                                'ok' => [__('Receiving'), 'bg-green-500'],
+                                'stale' => [__('Stale'), 'bg-amber-500'],
+                                'error' => [__('Error'), 'bg-red-500'],
+                                default => [__('Waiting'), 'bg-gray-400'],
+                            };
+                        @endphp
+                        <li class="flex items-center justify-between gap-3">
+                            <span class="text-gray-700 dark:text-gray-300 truncate">
+                                <span class="inline-block w-2 h-2 rounded-full {{ $feedDot }} mr-2"></span>
+                                {{ $feed['name'] }}
+                                @unless($feed['enabled'])
+                                    <span class="text-xs text-gray-400">({{ __('disabled') }})</span>
+                                @endunless
+                            </span>
+                            <span class="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">{{ $feedText }}</span>
+                        </li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
     </div>
 </div>
 

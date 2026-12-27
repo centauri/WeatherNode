@@ -3,18 +3,29 @@
 namespace App\Services\Weather\Normalization;
 
 use App\Models\WeatherReading;
+use App\Services\Weather\Supplemental\SupplementalSensorMerger;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 
 class WeatherReadingWriter
 {
-    public function store(array $reading, int $cacheMinutes = 10): WeatherReading
+    public function store(array $reading, int $cacheMinutes = 10, bool $mergeSupplemental = true): WeatherReading
     {
         if (!array_key_exists('recorded_at', $reading) || $reading['recorded_at'] === null) {
             $reading['recorded_at'] = now();
         } else {
             $reading['recorded_at'] = $this->normalizeRecordedAt($reading['recorded_at']);
+        }
+
+        if ($mergeSupplemental) {
+            try {
+                $reading = app(SupplementalSensorMerger::class)->merge($reading);
+            } catch (\Throwable $e) {
+                // An extra feed must never cost the station its own reading.
+                Log::error('Additional sensor feeds could not be merged', ['error' => $e->getMessage()]);
+            }
         }
 
         $reading = WeatherDerivedMetrics::apply($reading);
