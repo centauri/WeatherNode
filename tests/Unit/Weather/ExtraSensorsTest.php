@@ -143,4 +143,26 @@ class ExtraSensorsTest extends TestCase
 
         $this->assertSame('Black globe', $more[0]['label']);
     }
+
+    public function test_supplemental_lines_keep_raw_labels(): void
+    {
+        $lines = ExtraSensors::lines([
+            'supplemental' => [[
+                'id' => 'feed1:pressure_rel',
+                'label' => 'Workshop Barometer',
+                'value' => 1014.2,
+                'unit' => 'hPa',
+                'kind' => 'pressure',
+            ]],
+        ]);
+
+        $this->assertContains([
+            'label' => 'Workshop Barometer',
+            'channel' => null,
+            'value' => 1014.2,
+            'unit' => 'hPa',
+            'kind' => 'pressure',
+            'raw_label' => true,
+        ], $lines);
+    }
 }

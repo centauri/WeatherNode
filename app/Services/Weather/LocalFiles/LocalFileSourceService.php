@@ -18,11 +18,20 @@ class LocalFileSourceService
 
     public function fetchCurrent(): ?array
     {
-        $format = Setting::getValue('livedata.format', '');
-        $filePath = Setting::getValue('livedata.file_path', '');
-        $fetchMode = Setting::getValue('livedata.fetch_mode', 'file');
-        $apiUrl = Setting::getValue('livedata.api_url', '');
+        return $this->fetchFromConfig(
+            (string) Setting::getValue('livedata.format', ''),
+            (string) Setting::getValue('livedata.fetch_mode', 'file'),
+            (string) Setting::getValue('livedata.file_path', ''),
+            (string) Setting::getValue('livedata.api_url', ''),
+        );
+    }
 
+    /**
+     * Fetch a local-file / local-API source with an explicit config.
+     * Used by the primary livedata path and by Additional Sensor Feeds.
+     */
+    public function fetchFromConfig(string $format, string $fetchMode, string $filePath, string $apiUrl): ?array
+    {
         if ($filePath === '' && $apiUrl === '') {
             return null;
         }

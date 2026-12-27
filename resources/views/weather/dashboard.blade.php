@@ -335,8 +335,15 @@
         }
         if ($ssrWidgetFlags['extra_temps']) {
             $lines = [];
+            $ssrHumidities = (array) ($ssrExtraSensors['humidities'] ?? []);
             foreach (array_slice((array) ($ssrExtraSensors['temps'] ?? []), 0, 4, true) as $key => $temp) {
-                $lines[] = (string) $key . ': ' . (is_numeric($temp) ? round((float) $temp, 1) . '°C' : '--');
+                $channel = preg_replace('/\D+/', '', (string) $key);
+                $humidity = $ssrHumidities["humidity_{$channel}"] ?? $ssrHumidities[$channel] ?? null;
+                $line = (string) $key . ': ' . (is_numeric($temp) ? round((float) $temp, 1) . '°C' : '--');
+                if ($humidity !== null && is_numeric($humidity)) {
+                    $line .= ' · ' . (int) round((float) $humidity) . '%';
+                }
+                $lines[] = $line;
             }
             $ssrHybridCards[] = ['id' => 'extra_temps', 'title' => __('Extra Sensors'), 'lines' => $lines ?: [__('No extra temperature sensors')]];
         }
@@ -352,8 +359,14 @@
         if ($ssrWidgetFlags['more_sensors']) {
             $lines = [];
             foreach (array_slice((array) ($ssrExtraSensors['more'] ?? []), 0, 6) as $line) {
-                $value = $line['kind'] === 'state' ? __($line['value']) : $line['value'] . ($line['unit'] !== '' ? ' ' . $line['unit'] : '');
-                $lines[] = __($line['label']) . ($line['channel'] ? ' ' . $line['channel'] : '') . ': ' . $value;
+                $label = !empty($line['raw_label']) ? (string) ($line['label'] ?? '') : __($line['label']);
+                $kind = (string) ($line['kind'] ?? 'number');
+                $value = match ($kind) {
+                    'state' => __($line['value']),
+                    'humidity' => $line['value'] . '%',
+                    default => $line['value'] . (($line['unit'] ?? '') !== '' ? ' ' . $line['unit'] : ''),
+                };
+                $lines[] = $label . ($line['channel'] ? ' ' . $line['channel'] : '') . ': ' . $value;
             }
             $ssrHybridCards[] = ['id' => 'more_sensors', 'title' => __('More sensors'), 'lines' => $lines ?: [__('No data')]];
         }
@@ -3919,7 +3932,7 @@
 	                </template>
 
 	                <!-- Extra Temperature Sensors Widget -->
-	                <template x-if="isWidgetEnabled('extra_temps') && extraSensors?.temps && Object.keys(extraSensors.temps).length > 0">
+	                <template x-if="isWidgetEnabled('extra_temps') && ((extraSensors?.temps && Object.keys(extraSensors.temps).length > 0) || (extraSensors?.humidities && Object.keys(extraSensors.humidities).length > 0))">
 		                <div class="sortable-widget bg-weather-card card-3d rounded-2xl p-5 border border-ui-line/10"
 		                     data-widget="extra_temps"
 		                     @mouseenter="!editMode && tiltCard($event)" @mouseleave="!editMode && resetCard($event)" @mousemove="!editMode && tiltCard($event)">
@@ -3942,6 +3955,15 @@
                             <div class="bg-ui-overlay/5 rounded-lg p-3 text-center">
                                 <div class="text-xs text-ui-muted" x-text="getExtraTempLabel(key)"></div>
                                 <div class="text-xl font-bold" x-text="formatTemp(temp)"></div>
+                                <template x-if="getExtraHumidity(key) !== null && getExtraHumidity(key) !== undefined">
+                                    <div class="text-xs text-ui-muted mt-1" x-text="getExtraHumidity(key) + '%'"></div>
+                                </template>
+                            </div>
+                        </template>
+                        <template x-for="(humidity, key) in humidityOnlyChannels()" :key="'h-' + key">
+                            <div class="bg-ui-overlay/5 rounded-lg p-3 text-center">
+                                <div class="text-xs text-ui-muted" x-text="getExtraHumidityLabel(key)"></div>
+                                <div class="text-xl font-bold" x-text="humidity + '%'"></div>
                             </div>
                         </template>
                     </div>

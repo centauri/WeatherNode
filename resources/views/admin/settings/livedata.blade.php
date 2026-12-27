@@ -438,6 +438,15 @@
             </button>
         </div>
     </form>
+
+    <div class="mt-8 p-5 bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700">
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-2">{{ __('Additional Sensor Feeds') }}</h2>
+        <p class="text-sm text-gray-600 dark:text-gray-300 mb-3">{{ __('Import sensors from WeeWX or any other source alongside this primary station, without overwriting it.') }}</p>
+        <a href="{{ route('admin.settings.sensor-feeds') }}" class="inline-flex items-center text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-200 font-medium">
+            {{ __('Manage Additional Sensor Feeds') }}
+            <svg class="w-4 h-4 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+        </a>
+    </div>
 </div>
 
 @push('scripts')

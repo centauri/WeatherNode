@@ -3,11 +3,14 @@
 namespace App\Http\Controllers\Api;
 
 use App\Support\BatteryStatus;
+use App\Support\EcowittSource;
+use App\Support\SupplementalFeeds;
 use App\Http\Controllers\Controller;
 use App\Models\WeatherReading;
 use App\Models\Setting;
 use App\Services\Weather\EcowittPushParser;
 use App\Services\Weather\Normalization\WeatherReadingWriter;
+use App\Services\Weather\Supplemental\SupplementalFeedStore;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Cache;
@@ -23,9 +26,25 @@ class EcowittController extends Controller
      * 
      * Supported devices: GW1000, GW1100, GW2000, WH2650, HP2551, HP3500
      */
-    public function receive(Request $request, EcowittPushParser $parser, WeatherReadingWriter $writer, ?string $token = null)
-    {
+    public function receive(
+        Request $request,
+        EcowittPushParser $parser,
+        WeatherReadingWriter $writer,
+        SupplementalFeedStore $store,
+        ?string $token = null,
+    ) {
         try {
+            $isPrimaryPush = EcowittSource::current() === EcowittSource::PUSH;
+            $supplementalFeed = $isPrimaryPush ? null : $this->matchingSupplementalFeed();
+
+            if (! $isPrimaryPush && $supplementalFeed === null) {
+                Log::warning('Ecowitt: push received but Ecowitt is not the primary source and no supplemental feed matches', [
+                    'ip' => $request->ip(),
+                ]);
+
+                return response('Ecowitt push is not enabled as primary or supplemental feed', 403);
+            }
+
             $secureMode = (bool) Setting::getValue('ecowitt.secure_mode', false);
             if ($secureMode) {
                 $expectedToken = trim((string) Setting::getValue('ecowitt.secure_token', ''));
@@ -125,13 +144,31 @@ class EcowittController extends Controller
                 return response('Parse error: ' . $e->getMessage(), 500);
             }
 
-            if (empty($data) || !isset($data['temperature'])) {
+            // A supplemental gateway may have no outdoor sensor (only channel
+            // sensors), so it only needs at least one value. The primary still
+            // needs an outdoor temperature.
+            $fields = array_filter(
+                array_diff_key($data, ['recorded_at' => true]),
+                static fn ($value): bool => $value !== null && $value !== []
+            );
+            $hasUsableData = $supplementalFeed !== null
+                ? $fields !== []
+                : isset($data['temperature']);
+
+            if (! $hasUsableData) {
                 Log::warning('Ecowitt: No valid data received', ['raw' => $request->all()]);
                 return response('Invalid data', 400);
             }
 
-            // Store the reading
+            // Primary: store a reading. Supplemental: stage for merge-on-write.
             try {
+                if ($supplementalFeed !== null) {
+                    $store->put((string) $supplementalFeed['id'], $fields);
+                    Log::debug('Ecowitt: Data staged as supplemental feed', ['feed' => $supplementalFeed['id']]);
+
+                    return response('OK', 200);
+                }
+
                 $reading = $writer->store($data);
 
                 Log::debug('Ecowitt: Data stored successfully', ['id' => $reading->id ?? 'unknown']);
@@ -156,6 +193,20 @@ class EcowittController extends Controller
             ]);
             return response('Server error: ' . $e->getMessage(), 500);
         }
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function matchingSupplementalFeed(): ?array
+    {
+        foreach (SupplementalFeeds::enabled() as $feed) {
+            if (($feed['type'] ?? '') === SupplementalFeeds::TYPE_ECOWITT_PUSH) {
+                return $feed;
+            }
+        }
+
+        return null;
     }
 
     private function matchesStoredPasskey(string $incomingPasskey, string $storedPasskey): bool

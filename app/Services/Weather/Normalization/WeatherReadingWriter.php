@@ -3,18 +3,23 @@
 namespace App\Services\Weather\Normalization;
 
 use App\Models\WeatherReading;
+use App\Services\Weather\Supplemental\SupplementalSensorMerger;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Cache;
 
 class WeatherReadingWriter
 {
-    public function store(array $reading, int $cacheMinutes = 10): WeatherReading
+    public function store(array $reading, int $cacheMinutes = 10, bool $mergeSupplemental = true): WeatherReading
     {
         if (!array_key_exists('recorded_at', $reading) || $reading['recorded_at'] === null) {
             $reading['recorded_at'] = now();
         } else {
             $reading['recorded_at'] = $this->normalizeRecordedAt($reading['recorded_at']);
+        }
+
+        if ($mergeSupplemental) {
+            $reading = app(SupplementalSensorMerger::class)->merge($reading);
         }
 
         $reading = WeatherDerivedMetrics::apply($reading);

@@ -112,6 +112,81 @@ Restart WeeWX (`sudo systemctl restart weewx`). Open the file, or the web addres
 
 You don't need to set any units. WeatherNode reads the units from the file and converts them for you.
 
+## Additional Sensor Feeds (alongside another primary station)
+
+Use this when WeatherNode already gets its data from another station, for example Ecowitt Local, and you only want some WeeWX sensors as extras. Keep your primary live data source as it is and add WeeWX under **Settings → Additional Sensor Feeds**. WeatherNode never overwrites a value your primary station already has.
+
+The Wunderground upload and `realtime.txt` only carry the main outdoor and indoor readings. To get extra channels such as `extraTemp1` or `extraHumid1`, let WeeWX write a small JSON file.
+
+### Step 1: make WeeWX write a JSON file
+
+Save this as `weathernode.json.tmpl` in your skin folder. For the Seasons skin that is `/etc/weewx/skins/Seasons/` if you installed with `apt`, or `~/weewx-data/skins/Seasons/` if you installed with `pip`.
+
+```
+{
+  "units": "metric",
+  "dateTime": $current.dateTime.raw,
+  "extraTemp1": $current.extraTemp1.degree_C.format(add_label=False, localize=False, None_string="null"),
+  "extraHumid1": $current.extraHumid1.format(add_label=False, localize=False, None_string="null"),
+  "extraTemp2": $current.extraTemp2.degree_C.format(add_label=False, localize=False, None_string="null"),
+  "extraHumid2": $current.extraHumid2.format(add_label=False, localize=False, None_string="null")
+}
+```
+
+Only list sensors your station really has. Each part of a line does a job:
+
+- `dateTime` tells WeatherNode when the values were measured. Keep this line. Without it, WeatherNode may not notice that WeeWX has stopped.
+- `.degree_C` sends temperatures in Celsius, even when your WeeWX reports use Fahrenheit. That matches `"units": "metric"`.
+- `add_label=False` leaves out the unit text, so the file is valid JSON.
+- `localize=False` always uses a dot as the decimal sign, even if your computer is set to a language that uses a comma.
+- `None_string="null"` writes `null` when a sensor has no value, instead of `N/A`, which would break the file.
+
+Then open `skin.conf` in the same folder. Find `[CheetahGenerator]` and, inside it, `[[ToDate]]`. Add these lines there:
+
+```ini
+        [[[weathernode]]]
+            template = weathernode.json.tmpl
+```
+
+Restart WeeWX (`sudo systemctl restart weewx`). After the next archive period (usually 5 minutes), `weathernode.json` shows up in the WeeWX web folder next to `index.html`. Open it in your browser to check it.
+
+### Step 2: add the feed in WeatherNode
+
+Pick the option that fits your setup.
+
+**A. WeatherNode can reach the WeeWX computer** (same computer or same home network). WeatherNode fetches the file itself.
+
+1. Go to **Settings → Additional Sensor Feeds**.
+2. Under **Add feed**, pick **JSON pull (URL)** and give it a name.
+3. Fill in **JSON URL**, for example `http://raspberrypi.local/weewx/weathernode.json`.
+4. Click **Save feed**.
+
+**B. WeatherNode runs online.** WeeWX sends the file to WeatherNode.
+
+1. Go to **Settings → Additional Sensor Feeds**.
+2. Under **Add feed**, pick **JSON push (webhook)** and give it a name.
+3. Copy the **Push URL**. It ends with the feed's secret token.
+4. On the WeeWX computer, run `crontab -e` and add this line. Use your own Push URL and the path to your WeeWX web folder:
+
+   ```sh
+   */5 * * * * curl -fsS -X POST -H "Content-Type: application/json" --data @/var/www/html/weewx/weathernode.json https://weather.example.com/api/sensors/push/YOUR_FEED_TOKEN
+   ```
+
+### Step 3: choose where each sensor goes
+
+1. Open the feed and click **Discover sensors**. A pull feed is read right away. A push feed needs one upload first.
+2. For each sensor, pick where it goes: a free extra channel with its own label, an empty main station slot, or the **More Sensors** card.
+3. Click **Save feed**.
+4. Go to **Dashboard Widgets** and turn on **Extra Temperatures** (the extra channels) or **More Sensors**. Both cards are off by default.
+
+The file updates once every archive period. Set **Stale after (minutes)** to about three times that period, so 15 for the usual 5 minutes. When WeeWX stops, the file keeps its last `dateTime`. WeatherNode sees that the values are too old and stops adding them after that time.
+
+The history page of a day draws the temperature channels as Temperature 1 to 8. It does not show your labels or the extra humidity channels.
+
+### Only need the main outdoor readings?
+
+If you only want WeeWX's main outdoor or indoor values, you can skip the template. Add a feed of type **Wunderground upload (push)** and set up `weewx.conf` as in step 3 of Way 1. Use the station key this feed shows, and keep your primary live data source as it is.
+
 ## If something is wrong
 
 **Upload: Last upload stays empty.** Check the WeeWX log. `ERROR: wrong station key` means the password in `weewx.conf` doesn't match the key in WeatherNode. If there are connection errors, open the upload address in a browser on the WeeWX computer.

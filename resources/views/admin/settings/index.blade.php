@@ -143,7 +143,7 @@
             }
         @endphp
         
-        <a href="{{ $groupKey === 'widgets' ? route('admin.settings.widgets') : ($groupKey === 'appearance' ? route('admin.settings.appearance') : ($groupKey === 'integrations' ? route('admin.settings.integrations') : route('admin.settings.group', $groupKey))) }}" 
+        <a href="{{ !empty($group['custom_route']) ? route($group['custom_route']) : ($groupKey === 'widgets' ? route('admin.settings.widgets') : ($groupKey === 'appearance' ? route('admin.settings.appearance') : ($groupKey === 'integrations' ? route('admin.settings.integrations') : route('admin.settings.group', $groupKey)))) }}"
            class="group relative bg-white dark:bg-gray-800 rounded-xl shadow-sm hover:shadow-lg transition-all duration-200 overflow-hidden">
             
             <!-- Color accent bar -->
@@ -177,6 +177,11 @@
                             @case('cpu')
                                 <svg class="w-6 h-6 text-{{ $group['color'] }}-600 dark:text-{{ $group['color'] }}-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 7h10a2 2 0 012 2v10a2 2 0 01-2 2H7a2 2 0 01-2-2V9a2 2 0 012-2zM9 9h6v6H9V9z"/>
+                                </svg>
+                                @break
+                            @case('layers')
+                                <svg class="w-6 h-6 text-{{ $group['color'] }}-600 dark:text-{{ $group['color'] }}-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
                                 </svg>
                                 @break
                             @case('key')

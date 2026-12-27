@@ -50,7 +50,7 @@ The `api_key` query parameter is accepted only for these image endpoints, where 
 
 Do not put a private key in a URL. URLs are commonly stored in browser history, access logs, and monitoring tools.
 
-`POST /api/ecowitt/receive/{token?}` and `/api/wu/receive` are the only endpoints that do not use a WeatherNode API key. They have their own receiver security settings.
+`POST /api/ecowitt/receive/{token?}`, `/api/wu/receive` and `POST /api/sensors/push/{token}` are the only endpoints that do not use a WeatherNode API key. They have their own receiver security settings.
 
 ## Rate limits
 
@@ -346,6 +346,34 @@ The receiver returns plain text, the way Weather Underground does:
 | 401 | `ERROR: wrong station key` | The `PASSWORD` did not match the station key |
 | 403 | `ERROR: ...` | Wunderground upload is not the live data source |
 | 503 | `ERROR: ...` | No station key yet. Save the Live Data Source page first |
+
+When Wunderground upload is not the live data source, the same address also takes uploads for an Additional Sensor Feed of type **Wunderground upload (push)**. Senders then use that feed's station key in the `PASSWORD` field.
+
+### Additional Sensor Feed receiver
+
+| Method | Endpoint | Access | Description |
+| --- | --- | --- | --- |
+| POST | `/api/sensors/push/{token}` | Receiver | Receive JSON readings for an Additional Sensor Feed |
+
+Create a **JSON push** feed under **Settings → Additional Sensor Feeds**. The feed page shows the full address with its token. Readings sent here do not create a weather reading on their own. WeatherNode keeps the latest values and adds the mapped fields to the next reading from the primary live data source.
+
+```bash
+curl -X POST https://weather.example.com/api/sensors/push/YOUR_FEED_TOKEN \
+  -H "Content-Type: application/json" \
+  -d '{"units": "metric", "dateTime": 1798372800, "extraTemp1": 21.4, "extraHumid1": 58}'
+```
+
+`dateTime` is when the values were measured, as a Unix time or a date such as `2026-12-27T12:00:00Z`. `timestamp` and `recorded_at` work too. WeatherNode stops using values that are older than the feed's **Stale after** setting. Without a time, it counts from the moment the push arrives, so a script that keeps sending an old file looks fresh.
+
+Set `units` to `metric` (the default) or `us`. A single field can also carry its own unit, for example `{"extraTemp1": {"value": 70.5, "unit": "F"}}`. Nested objects are flattened, so `{"greenhouse": {"temp": 21.4}}` shows up as `greenhouse.temp`.
+
+The receiver returns plain text:
+
+| Status | Response | Meaning |
+| --- | --- | --- |
+| 200 | `OK` | Readings staged |
+| 400 | `Empty payload` or `No sensor fields` | The body had no numeric sensor values |
+| 403 | `Invalid token` | No enabled JSON push feed uses this token |
 
 ## Integration examples
 

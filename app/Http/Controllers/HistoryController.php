@@ -433,6 +433,13 @@ class HistoryController extends Controller
         ];
 
         if ($readingsCount > 0) {
+            $extraTempMax = [];
+            $extraHumidityMax = [];
+            for ($i = 1; $i <= 8; $i++) {
+                $extraTempMax[] = "MAX(temp_{$i}) as has_extra_temp_{$i}";
+                $extraHumidityMax[] = "MAX(humidity_{$i}) as has_extra_humidity_{$i}";
+            }
+
             $sensorCheck = (clone $readingsQuery)->selectRaw('
                 MAX(soil_moisture_1) as has_soil,
                 MAX(leaf_wetness_1) as has_leaf,
@@ -440,7 +447,7 @@ class HistoryController extends Controller
                 MAX(co2) as has_co2,
                 MAX(lightning_count) as has_lightning,
                 MAX(water_temperature) as has_water,
-                MAX(temp_1) as has_extra_temp
+                '.implode(",\n                ", array_merge($extraTempMax, $extraHumidityMax)).'
             ')->first();
 
             $availableSensors['soil'] = $sensorCheck->has_soil !== null;
@@ -449,7 +456,14 @@ class HistoryController extends Controller
             $availableSensors['co2'] = $sensorCheck->has_co2 !== null;
             $availableSensors['lightning'] = $sensorCheck->has_lightning !== null;
             $availableSensors['water_temp'] = $sensorCheck->has_water !== null;
-            $availableSensors['extra_sensors'] = $sensorCheck->has_extra_temp !== null;
+            $hasExtra = false;
+            for ($i = 1; $i <= 8; $i++) {
+                if ($sensorCheck->{"has_extra_temp_{$i}"} !== null || $sensorCheck->{"has_extra_humidity_{$i}"} !== null) {
+                    $hasExtra = true;
+                    break;
+                }
+            }
+            $availableSensors['extra_sensors'] = $hasExtra;
 
             // Build sensor-specific hourly aggregations for detected sensors
             foreach ($availableSensors as $sensor => $hasData) {

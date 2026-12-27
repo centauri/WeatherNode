@@ -352,6 +352,38 @@ class WeatherReading extends Model
     }
 
     /**
+     * Whether any extra humidity channel (1–8) has data.
+     */
+    public function hasExtraHumiditySensors(): bool
+    {
+        for ($i = 1; $i <= 8; $i++) {
+            if ($this->{"humidity_{$i}"} !== null) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Active extra humidity sensors keyed like humidity_1.
+     *
+     * @return array<string, float|int>
+     */
+    public function getExtraHumiditiesAttribute(): array
+    {
+        $humidities = [];
+        for ($i = 1; $i <= 8; $i++) {
+            $value = $this->{"humidity_{$i}"};
+            if ($value !== null) {
+                $humidities["humidity_{$i}"] = $value;
+            }
+        }
+
+        return $humidities;
+    }
+
+    /**
      * Check if soil sensors have data
      */
     public function hasSoilSensors(): bool
@@ -504,6 +536,7 @@ class WeatherReading extends Model
                 'time_ago' => $this->lightning_time_ago,
             ] : null,
             'extra_temps' => $this->hasExtraTemperatureSensors() ? $this->extra_temperatures : null,
+            'extra_humidities' => $this->hasExtraHumiditySensors() ? $this->extra_humidities : null,
             'soil' => $this->hasSoilSensors() ? $this->soil_sensors : null,
             'pm25' => $this->hasPm25Sensors() ? [
                 'ch1' => $this->pm25_ch1,

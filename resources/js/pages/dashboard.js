@@ -3683,14 +3683,46 @@ function weatherDashboard() {
                 // English labels, translated here; temperatures follow the visitor's unit.
                 moreSensorLabel(line) {
                     if (!line || typeof line !== 'object') return '';
-                    return t(line.label) + (line.channel ? ` ${line.channel}` : '');
+                    const label = line.raw_label ? String(line.label || '') : t(line.label);
+                    return label + (line.channel ? ` ${line.channel}` : '');
                 },
 
                 moreSensorValue(line) {
                     if (!line || typeof line !== 'object' || line.value === null || line.value === undefined) return '--';
                     if (line.kind === 'temp') return this.formatTemp(line.value);
+                    if (line.kind === 'pressure') return this.formatPressure(line.value);
+                    if (line.kind === 'wind') return this.formatWind(line.value);
+                    if (line.kind === 'rain') return this.formatRain(line.value);
+                    if (line.kind === 'humidity') return `${line.value}%`;
                     if (line.kind === 'state') return t(line.value);
                     return line.unit ? `${line.value} ${line.unit}` : String(line.value);
+                },
+
+                getExtraHumidity(key) {
+                    const id = String(key).replace('temp_', '');
+                    const humidities = this.extraSensors?.humidities || {};
+                    return humidities[`humidity_${id}`] ?? humidities[id] ?? null;
+                },
+
+                humidityOnlyChannels() {
+                    const temps = this.extraSensors?.temps || {};
+                    const humidities = this.extraSensors?.humidities || {};
+                    const only = {};
+                    for (const [key, value] of Object.entries(humidities)) {
+                        const id = String(key).replace('humidity_', '');
+                        if (temps[`temp_${id}`] === undefined && temps[id] === undefined) {
+                            only[key] = value;
+                        }
+                    }
+                    return only;
+                },
+
+                getExtraHumidityLabel(key) {
+                    const label = this.extraSensorLabels?.humidities?.[key]
+                        || this.extraSensorLabels?.temps?.[`temp_${String(key).replace('humidity_', '')}`];
+                    if (label && String(label).trim()) return label;
+                    const id = String(key).replace('humidity_', '');
+                    return `${t('Sensor')} ${id}`;
                 },
 
                 getSoilLabel(key) {
