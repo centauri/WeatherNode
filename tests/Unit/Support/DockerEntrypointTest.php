@@ -57,6 +57,25 @@ class DockerEntrypointTest extends TestCase
         $this->assertStringNotContainsString('storage:link', $script);
     }
 
+    /**
+     * Compiled views are kept on the storage volume. After an upgrade the old
+     * ones could stay in use, because they were newer than the files in the
+     * new image, and the dashboard kept showing the previous version.
+     */
+    public function test_every_start_clears_the_compiled_views_of_the_previous_image(): void
+    {
+        $script = $this->entrypoint();
+        $clear = strpos($script, "\nphp artisan view:clear");
+
+        $this->assertNotFalse($clear, 'It has to run on every start, so not inside an if block.');
+        $this->assertLessThan(strpos($script, 'exec "$@"'), $clear);
+        $this->assertMatchesRegularExpression(
+            '/^php artisan view:clear[^\n]*\\\\\n\s+\|\| echo /m',
+            $script,
+            'The script runs with set -e, so a failed clear must not stop the container.'
+        );
+    }
+
     public function test_root_artisan_drops_to_www_data_and_keeps_the_environment(): void
     {
         [$dir, $cleanup] = $this->wrapperFakes();
