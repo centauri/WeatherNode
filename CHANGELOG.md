@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 - New API endpoint `POST /api/sensors/push/{token}` takes JSON readings for an Additional Sensor Feed (#181)
 - Extra humidity channels (`humidity_1` to `humidity_8`) now show on the Extra Sensors card, next to the temperature of the same channel
 - Changed: the Ecowitt receiver (`/api/ecowitt/receive`) now only accepts uploads when Ecowitt push is the primary live data source, or when the upload uses the address of an Ecowitt push Additional Sensor Feed. Other uploads get HTTP 403. Before, uploads were saved even when another live data source was picked, which added extra readings next to the primary ones. If your Ecowitt console still uploads after you switched sources, turn off the upload, or add it as an Additional Sensor Feed and use the address that feed shows
+- Fix Docker showing pages of the previous version after an upgrade. Compiled pages are kept in the storage volume, and an old one could stay in use when it was newer than the files in the new image. The container now clears them on every start
 
 ## [2026.12.0] - 2026-12-04
 

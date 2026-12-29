@@ -258,6 +258,14 @@ if [ "${DOCKER_AUTO_MIGRATE:-true}" = "true" ]; then
     fi
 fi
 
+# Compiled Blade views live on the storage volume, so they outlive the image
+# that made them. Laravel only rebuilds one when its source file is newer, and
+# the files in an image are dated from the day it was built. A view compiled
+# after that day by the previous version therefore stayed in use after an
+# upgrade: new code, old pages. They are rebuilt on the first visit.
+php artisan view:clear --no-interaction \
+    || echo "[entrypoint] WARNING: could not clear the compiled views. Pages may still look like the previous version."
+
 if [ ! -f "$FIRST_RUN_MARKER" ]; then
     echo "[entrypoint] First container startup detected, running one-time bootstrap..."
 
