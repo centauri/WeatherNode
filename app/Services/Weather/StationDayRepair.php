@@ -538,9 +538,15 @@ class StationDayRepair
 
     private function locked(callable $work): array
     {
-        @set_time_limit(0);
         // On a slow disk this can outlast the browser's request. Finish anyway.
-        ignore_user_abort(true);
+        // Shared hosting often switches these functions off, and calling one
+        // that is off is a fatal error.
+        if (function_exists('set_time_limit')) {
+            set_time_limit(0);
+        }
+        if (function_exists('ignore_user_abort')) {
+            ignore_user_abort(true);
+        }
         $lock = Cache::lock('station-day-repair', 900);
         if (! $lock->get()) {
             throw new RuntimeException('The check or repair is already running. Try again in a minute.');
