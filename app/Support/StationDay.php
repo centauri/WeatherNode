@@ -132,8 +132,9 @@ final class StationDay
 
         $moments = [$start];
         foreach ([$station, $storage] as $zone) {
+            // Plus one second, because a change exactly at the end is left out.
             // False for a fixed offset such as "+02:00", which never changes.
-            foreach ($zone->getTransitions($start, $end) ?: [] as $transition) {
+            foreach ($zone->getTransitions($start, $end + 1) ?: [] as $transition) {
                 $moments[] = (int) $transition['ts'];
             }
         }

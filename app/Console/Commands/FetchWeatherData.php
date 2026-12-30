@@ -301,7 +301,8 @@ class FetchWeatherData extends Command
             $reading->temperature,
             $reading->temperature,
             $reading->wind_gust,
-            $reading->rain_daily
+            $reading->rain_daily,
+            $measured->year,
         );
 
         if ($updated) {

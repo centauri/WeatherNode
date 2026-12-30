@@ -268,6 +268,7 @@ class MigrateHistoricalData extends Command
         $windSpeeds = [];
         $windGusts = [];
         $lastRainDaily = 0;
+        $timezone = StationDay::timezone();
 
         while (($row = fgetcsv($handle)) !== false) {
             if (count($row) !== count($headers)) {
@@ -283,7 +284,7 @@ class MigrateHistoricalData extends Command
 
             try {
                 // The export holds local time; readings are stored in the server's timezone.
-                $recordedAt = Carbon::parse($time, StationDay::timezone())->setTimezone(config('app.timezone'));
+                $recordedAt = Carbon::parse($time, $timezone)->setTimezone(config('app.timezone'));
             } catch (\Exception $e) {
                 continue;
             }

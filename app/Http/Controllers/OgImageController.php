@@ -59,6 +59,35 @@ class OgImageController extends Controller
     }
 
     /**
+     * Hourly forecast entries (UTC) grouped by the day they fall on at the station.
+     */
+    private function hourlyByStationDay(array $forecast): array
+    {
+        $timezone = StationDay::timezone();
+        $byDay = [];
+        foreach ($forecast as $fc) {
+            $time = \Carbon\Carbon::parse($fc['time'], 'UTC')->setTimezone($timezone);
+            $dayKey = $time->toDateString();
+            $byDay[$dayKey]['temps'][]  = $fc['temperature'];
+            $byDay[$dayKey]['precip']   = ($byDay[$dayKey]['precip'] ?? 0)
+                + (float)($fc['precipitation_1h'] ?? $fc['precipitation_6h'] ?? 0);
+            if (isset($fc['wind_speed'])) {
+                $byDay[$dayKey]['winds'][] = $fc['wind_speed'];
+            }
+            if (!empty($fc['symbol'])) {
+                $hour = $time->hour;
+                if ($hour >= 8 && $hour <= 18) {
+                    $byDay[$dayKey]['day_symbols'][] = $fc['symbol'];
+                } else {
+                    $byDay[$dayKey]['all_symbols'][] = $fc['symbol'];
+                }
+            }
+        }
+
+        return $byDay;
+    }
+
+    /**
      * Generate (or retrieve from cache) a PNG card.
      *
      * The PNG binary is base64-encoded before caching so that any cache driver
@@ -198,25 +227,7 @@ class OgImageController extends Controller
                 $isHourly = isset($first['time']) && isset($first['temperature']);
 
                 if ($isHourly) {
-                    // Group hourly entries by UTC date, then aggregate per day.
-                    $byDay = [];
-                    foreach ($forecastRaw['forecast'] as $fc) {
-                        $dayKey = substr($fc['time'], 0, 10);
-                        $byDay[$dayKey]['temps'][]  = $fc['temperature'];
-                        $byDay[$dayKey]['precip']   = ($byDay[$dayKey]['precip'] ?? 0)
-                            + (float)($fc['precipitation_1h'] ?? $fc['precipitation_6h'] ?? 0);
-                        if (isset($fc['wind_speed'])) {
-                            $byDay[$dayKey]['winds'][] = $fc['wind_speed'];
-                        }
-                        if (!empty($fc['symbol'])) {
-                            $hour = (int)substr($fc['time'], 11, 2);
-                            if ($hour >= 8 && $hour <= 18) {
-                                $byDay[$dayKey]['day_symbols'][] = $fc['symbol'];
-                            } else {
-                                $byDay[$dayKey]['all_symbols'][] = $fc['symbol'];
-                            }
-                        }
-                    }
+                    $byDay = $this->hourlyByStationDay($forecastRaw['forecast']);
 
                     foreach ($byDay as $dayKey => $data) {
                         if (count($days) >= 3) break;

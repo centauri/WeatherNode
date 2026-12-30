@@ -369,7 +369,7 @@ class HistoryController extends Controller
             $row = $hourlyRows->get($hourStr);
             
             $chartTimes[] = $hourStr . ':00';
-            $chartDates[] = $dateObj->copy()->setTime($hour, 0)->format('Y-m-d H:i:s');
+            $chartDates[] = "{$dateString} {$hourStr}:00:00";
             
             if ($row) {
                 $chartSeries['temp_high'][] = $row->temp_high !== null ? (float) $row->temp_high : null;

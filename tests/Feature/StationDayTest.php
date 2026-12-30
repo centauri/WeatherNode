@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Http\Controllers\Admin\SettingsController;
 use App\Http\Controllers\Api\WeatherController;
+use App\Http\Controllers\OgImageController;
 use App\Models\ClimateRecord;
 use App\Models\DailySummary;
 use App\Models\Setting;
@@ -274,6 +275,66 @@ class StationDayTest extends TestCase
 
         $this->assertTrue((new \ReflectionMethod($controller, 'generateSummaryForDate'))->invoke($controller, '2026-07-01'));
         $this->assertSame('00:30', DailySummary::sole()->temp_high_time->format('H:i'));
+    }
+
+    /** The last reading of the old year can be handled in the new one. */
+    public function test_a_record_keeps_the_year_the_reading_was_taken_in(): void
+    {
+        $this->station('Europe/Amsterdam');
+        Setting::setValue('livedata.format', 'wuPush', 'select', 'livedata');
+        $this->readingAt('2026-12-31 23:59', 'Europe/Amsterdam', ['temperature' => 17.0]);
+        $this->nowAt('2027-01-01 00:00:30', 'Europe/Amsterdam');
+
+        $this->artisan('weather:fetch', ['--save' => true]);
+
+        $record = ClimateRecord::sole();
+        $this->assertSame([12, 31], [(int) $record->month, (int) $record->day]);
+        foreach (['record_high_year', 'record_low_year', 'record_wind_year', 'record_rain_year'] as $field) {
+            $this->assertSame(2026, (int) $record->{$field}, $field);
+        }
+    }
+
+    /** Santiago goes from UTC-3 to UTC-4 at 03:00 UTC, which makes it 23:00 again. */
+    public function test_a_last_reading_exactly_at_a_clock_change_is_on_the_right_day(): void
+    {
+        $this->station('America/Santiago');
+        $this->readingAt('2026-04-05 02:00:00', 'UTC');
+        $this->readingAt('2026-04-05 03:00:00', 'UTC');
+
+        $controller = app(SettingsController::class);
+        $dates = (new \ReflectionMethod($controller, 'getReadingDates'))->invoke($controller);
+
+        $this->assertSame(['2026-04-04'], $dates->all());
+    }
+
+    public function test_the_hours_in_the_chart_do_not_follow_the_clock_of_the_server(): void
+    {
+        $this->server('Europe/Amsterdam');
+        $this->station('UTC');
+        $this->nowAt('2026-12-28 12:00', 'UTC');
+        $this->readingAt('2026-03-29 02:30', 'UTC');
+
+        $dates = $this->get('/history/2026-03-29')->assertOk()->viewData('dayChart')['dates'];
+
+        $this->assertSame('2026-03-29 02:00:00', $dates[2]);
+        $this->assertCount(24, array_unique($dates));
+    }
+
+    public function test_the_share_image_groups_the_forecast_by_day_at_the_station(): void
+    {
+        $this->station('Asia/Kolkata');
+        $controller = app(OgImageController::class);
+
+        $days = (new \ReflectionMethod($controller, 'hourlyByStationDay'))->invoke($controller, [
+            ['time' => '2026-12-26T18:00:00Z', 'temperature' => 9.0],
+            ['time' => '2026-12-26T19:00:00Z', 'temperature' => 8.0, 'symbol' => 'night'],
+            ['time' => '2026-12-27T06:00:00Z', 'temperature' => 20.0, 'symbol' => 'day'],
+        ]);
+
+        $this->assertSame(['2026-12-26', '2026-12-27'], array_keys($days));
+        $this->assertSame([8.0, 20.0], $days['2026-12-27']['temps']);
+        $this->assertSame(['day'], $days['2026-12-27']['day_symbols']);
+        $this->assertSame(['night'], $days['2026-12-27']['all_symbols']);
     }
 
     public function test_the_admin_dashboard_shows_the_clock_at_the_station(): void
