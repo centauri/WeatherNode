@@ -16,6 +16,8 @@ All notable changes to this project will be documented in this file.
 - Fix Sky Events listing moon phases a day early in the evening. Each phase now has the date it falls on at the station, whatever the time of your visit (#180)
 - Fix a space before the colon after "Location" in the Dutch and German footer, thanks to @rikwijnen (#191, #192)
 - Fix WeatherLink Cloud v2 returning no data for Davis stations that upload through a data logger, such as a Weather Envoy with the WeatherLink software, thanks to @svalkaer. Test Connection now also says so when WeatherLink answers with sensors WeatherNode does not know (#188)
+- Fix history, day totals and the dashboard using the day of the server instead of the day at your station, thanks to @rikwijnen. Times on the history pages now follow the timezone in your station settings, also for older readings. Rain is no longer counted again on the next dry day, and the dashboard no longer starts the day without values. The daily summary now runs just after midnight at the station. You do not need to change `APP_TIMEZONE` for this, but do check that the timezone in your station settings is right (#193)
+- Fix stations that send a file, such as Cumulus `realtime.txt` or `clientraw.txt`, showing as offline when the server runs in another timezone. The time in the file is now read as local time at the station (#193)
 
 ## [2026.12.0] - 2026-12-04
 

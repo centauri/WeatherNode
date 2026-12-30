@@ -5,10 +5,14 @@ declare(strict_types=1);
 namespace Tests\Unit\Services\Weather;
 
 use App\Services\Weather\LocalFiles\RealtimeTxtParser;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class RealtimeTxtParserTest extends TestCase
 {
+    // The clock in the file is read in the timezone of the station, a setting.
+    use RefreshDatabase;
+
     public function test_maps_avg_wind_direction_and_daily_max_gust(): void
     {
         $parts = array_fill(0, 58, '0');

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\StationDay;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 
@@ -50,7 +51,9 @@ class ClimateRecord extends Model
      */
     public static function forToday(): ?self
     {
-        return static::forDay(now()->month, now()->day);
+        $today = StationDay::now();
+
+        return static::forDay($today->month, $today->day);
     }
 
     /**
@@ -78,25 +81,25 @@ class ClimateRecord extends Model
 
         if ($this->isNewHighRecord($high)) {
             $this->record_high = $high;
-            $this->record_high_year = now()->year;
+            $this->record_high_year = StationDay::now()->year;
             $updated = true;
         }
 
         if ($this->isNewLowRecord($low)) {
             $this->record_low = $low;
-            $this->record_low_year = now()->year;
+            $this->record_low_year = StationDay::now()->year;
             $updated = true;
         }
 
         if ($wind !== null && ($this->record_wind === null || $wind > $this->record_wind)) {
             $this->record_wind = $wind;
-            $this->record_wind_year = now()->year;
+            $this->record_wind_year = StationDay::now()->year;
             $updated = true;
         }
 
         if ($rain !== null && ($this->record_rain === null || $rain > $this->record_rain)) {
             $this->record_rain = $rain;
-            $this->record_rain_year = now()->year;
+            $this->record_rain_year = StationDay::now()->year;
             $updated = true;
         }
 

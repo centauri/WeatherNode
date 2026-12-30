@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ClimateRecord;
 use App\Models\DailySummary;
 use App\Services\PhenologyCalculator;
+use App\Support\StationDay;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -17,11 +18,11 @@ class StatisticsController extends Controller
         $availableYears = $this->getAvailableYears();
 
         if (empty($availableYears)) {
-            $availableYears = [(string) now()->year];
+            $availableYears = [(string) StationDay::now()->year];
         }
 
         // Determine default year: use current year if it has data, otherwise use most recent year with data
-        $currentYear = (string) now()->year;
+        $currentYear = (string) StationDay::now()->year;
         $defaultYear = in_array($currentYear, $availableYears) ? $currentYear : $availableYears[0];
 
         // Get year from request, or use default
@@ -442,7 +443,7 @@ class StatisticsController extends Controller
      */
     protected function getPhenology(string $year): array
     {
-        $expiry = now()->addDay()->startOfDay()->addMinutes(10);
+        $expiry = StationDay::now()->startOfDay()->addDay()->addMinutes(10);
         $key    = "phenology_{$year}";
 
         return Cache::remember($key, $expiry, function () use ($year) {

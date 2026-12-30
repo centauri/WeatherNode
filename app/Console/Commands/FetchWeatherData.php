@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\DailySummary;
 use App\Models\ClimateRecord;
 use App\Models\WeatherReading;
+use App\Support\StationDay;
 use Carbon\Carbon;
 use App\Services\Notifications\NotificationDispatcher;
 use App\Services\Weather\EcowittService;
@@ -125,12 +126,12 @@ class FetchWeatherData extends Command
                         // Check if data timestamp matches last reading (likely duplicate)
                         $dataTimestamp = null;
                         if (isset($data['timestamp'])) {
-                            $dataTimestamp = \Carbon\Carbon::parse($data['timestamp'])->format('Y-m-d H:i:s');
+                            $dataTimestamp = \Carbon\Carbon::parse($data['timestamp']);
                         } elseif (isset($data['recorded_at'])) {
-                            $dataTimestamp = \Carbon\Carbon::parse($data['recorded_at'])->format('Y-m-d H:i:s');
+                            $dataTimestamp = \Carbon\Carbon::parse($data['recorded_at']);
                         }
                         
-                        if ($dataTimestamp && $lastReading->recorded_at->format('Y-m-d H:i:s') === $dataTimestamp) {
+                        if ($dataTimestamp && $lastReading->recorded_at->getTimestamp() === $dataTimestamp->getTimestamp()) {
                             $shouldSave = false;
                             $duplicateWarning = true;
                         }
@@ -211,30 +212,31 @@ class FetchWeatherData extends Command
      */
     private function updateDailySummary(WeatherReading $reading): void
     {
-        $date = $reading->recorded_at->toDateString();
+        $measured = StationDay::local($reading->recorded_at);
+        $date = $measured->toDateString();
         $summary = DailySummary::whereDate('date', $date)->first();
         
         if (!$summary) {
             $summary = new DailySummary();
-            $summary->date = $reading->recorded_at->startOfDay();
+            $summary->date = $date;
         }
 
         // Update high temperature
         if ($summary->temp_high === null || $reading->temperature > $summary->temp_high) {
             $summary->temp_high = $reading->temperature;
-            $summary->temp_high_time = $reading->recorded_at->format('H:i:s');
+            $summary->temp_high_time = $measured->format('H:i:s');
         }
 
         // Update low temperature
         if ($summary->temp_low === null || $reading->temperature < $summary->temp_low) {
             $summary->temp_low = $reading->temperature;
-            $summary->temp_low_time = $reading->recorded_at->format('H:i:s');
+            $summary->temp_low_time = $measured->format('H:i:s');
         }
 
         // Update wind max
         if ($summary->wind_max === null || $reading->wind_gust > $summary->wind_max) {
             $summary->wind_max = $reading->wind_gust;
-            $summary->wind_max_time = $reading->recorded_at->format('H:i:s');
+            $summary->wind_max_time = $measured->format('H:i:s');
         }
 
         // Update rain total
@@ -272,7 +274,7 @@ class FetchWeatherData extends Command
         }
 
         // Calculate average temperature from today's readings
-        $todayReadings = WeatherReading::whereDate('recorded_at', $date)->get();
+        $todayReadings = WeatherReading::onStationDay($date)->get();
         $summary->temp_avg = $todayReadings->avg('temperature');
         $avgHumidity = $todayReadings->avg('humidity');
         $summary->humidity_avg = $avgHumidity !== null ? (int) round($avgHumidity) : null;
@@ -286,8 +288,9 @@ class FetchWeatherData extends Command
      */
     private function checkClimateRecords(WeatherReading $reading): void
     {
-        $month = $reading->recorded_at->month;
-        $day = $reading->recorded_at->day;
+        $measured = StationDay::local($reading->recorded_at);
+        $month = $measured->month;
+        $day = $measured->day;
 
         $record = ClimateRecord::firstOrNew([
             'month' => $month,

@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\DailySummary;
 use App\Models\WeatherReading;
 use App\Services\Weather\SunshineHoursCalculator;
+use App\Support\StationDay;
 use Illuminate\Console\Command;
 
 class GenerateDailySummary extends Command
@@ -14,11 +15,11 @@ class GenerateDailySummary extends Command
 
     public function handle(SunshineHoursCalculator $sunshineHours): int
     {
-        $date = $this->argument('date') ?? now()->subDay()->toDateString();
+        $date = $this->argument('date') ?? StationDay::yesterday();
 
         $this->info("Generating summary for {$date}...");
 
-        $readings = WeatherReading::whereDate('recorded_at', $date)->get();
+        $readings = WeatherReading::onStationDay($date)->get();
 
         if ($readings->isEmpty()) {
             $this->warn("No readings found for {$date}");
@@ -52,9 +53,9 @@ class GenerateDailySummary extends Command
 
         $data = [
             'temp_high'              => $readings->max('temperature'),
-            'temp_high_time'         => $readings->where('temperature', $readings->max('temperature'))->first()->recorded_at->format('H:i:s'),
+            'temp_high_time'         => StationDay::local($readings->where('temperature', $readings->max('temperature'))->first()->recorded_at)->format('H:i:s'),
             'temp_low'               => $readings->min('temperature'),
-            'temp_low_time'          => $readings->where('temperature', $readings->min('temperature'))->first()->recorded_at->format('H:i:s'),
+            'temp_low_time'          => StationDay::local($readings->where('temperature', $readings->min('temperature'))->first()->recorded_at)->format('H:i:s'),
             'temp_avg'               => round($readings->avg('temperature'), 1),
             'humidity_high'          => $humidityMax !== null ? (int) $humidityMax : null,
             'humidity_low'           => $humidityMin !== null ? (int) $humidityMin : null,
@@ -63,7 +64,7 @@ class GenerateDailySummary extends Command
             'pressure_low'           => $readings->min('pressure_rel'),
             'pressure_avg'           => round($readings->avg('pressure_rel'), 1),
             'wind_max'               => $readings->max('wind_gust'),
-            'wind_max_time'          => $readings->where('wind_gust', $readings->max('wind_gust'))->first()->recorded_at->format('H:i:s'),
+            'wind_max_time'          => StationDay::local($readings->where('wind_gust', $readings->max('wind_gust'))->first()->recorded_at)->format('H:i:s'),
             'wind_avg'               => round($readings->avg('wind_speed'), 1),
             'wind_dominant_direction' => $windDominantDirection,
             'rain_total'             => $readings->max('rain_daily'),

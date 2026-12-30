@@ -3,6 +3,7 @@
 namespace App\Services\Weather\LocalFiles;
 
 use App\Services\Weather\Normalization\UnitConverter;
+use App\Support\StationDay;
 use Carbon\Carbon;
 
 class RealtimeTxtParser
@@ -97,6 +98,7 @@ class RealtimeTxtParser
         return array_filter($data, static fn ($value) => $value !== null);
     }
 
+    /** The file holds the station's own clock, without a timezone. */
     private function parseDateTime(string $date, string $time): ?Carbon
     {
         if ($date === '' || $time === '') {
@@ -108,7 +110,7 @@ class RealtimeTxtParser
 
         if (preg_match('/^\d{4}[-\/]/', $date)) {
             try {
-                return Carbon::parse("{$date} {$time}");
+                return Carbon::parse("{$date} {$time}", StationDay::timezone());
             } catch (\Exception $e) {
                 return null;
             }
@@ -138,7 +140,7 @@ class RealtimeTxtParser
 
         [$hour, $minute, $secondTime] = array_pad(explode(':', $time), 3, '0');
 
-        return Carbon::create($year, $month, $day, (int) $hour, (int) $minute, (int) $secondTime);
+        return Carbon::create($year, $month, $day, (int) $hour, (int) $minute, (int) $secondTime, StationDay::timezone());
     }
 
     private function normalizeUv(?float $value, string $format): ?float

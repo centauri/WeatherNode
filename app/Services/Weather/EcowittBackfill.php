@@ -5,6 +5,7 @@ namespace App\Services\Weather;
 use App\Models\Setting;
 use App\Models\WeatherReading;
 use App\Services\Weather\Normalization\WeatherDerivedMetrics;
+use App\Support\StationDay;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Artisan;
@@ -109,7 +110,7 @@ class EcowittBackfill
                         $at = Carbon::createFromTimestamp($timestamp)->setTimezone(config('app.timezone'));
                         $this->store($payload, $at);
                         $report['inserted']++;
-                        $touched[$at->toDateString()] = true;
+                        $touched[StationDay::of($at)] = true;
                     }
                 }
             }

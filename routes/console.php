@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Setting;
+use App\Support\StationDay;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -307,9 +308,26 @@ $loggedSchedulerTask('poll-knmi-wms', 'weather:poll-external --source=knmi_wms -
 // MAINTENANCE TASKS
 // =============================================================================
 
-// Generate daily summary at midnight
+// Midnight at the station is not midnight on the server, and this file cannot
+// read the station's timezone while it is loaded (see the note on
+// updater:check below). So these tasks are offered every 15 minutes, and the
+// check when one is due lets exactly one of those through. Every timezone is a
+// multiple of 15 minutes away from UTC. Counting from the start of the day
+// also works where the clock changes at midnight and 00:05 does not exist.
+$minutesAfterStationMidnight = static fn (int $minutes): Closure => static function () use ($minutes): bool {
+    try {
+        $elapsed = StationDay::minutesIntoDay();
+    } catch (\Throwable) {
+        return false;
+    }
+
+    return $elapsed >= $minutes && $elapsed < $minutes + 15;
+};
+
+// Generate the summary of the day that just ended at the station
 $loggedSchedulerTask('weather-summary', 'weather:summarize', 'weather-summary.log')
-    ->dailyAt('00:05');
+    ->cron('5,20,35,50 * * * *')
+    ->when($minutesAfterStationMidnight(5));
 
 // Record the newest release once a day so the admin area can show an update
 // banner without any page load having to call GitHub. Off-peak, and the minute
@@ -327,10 +345,10 @@ Schedule::command('updater:check --notify')
 // visitor/share after midnight never hits a cold cache. (Fire weather is refreshed on a
 // 15-minute cadence below, because it tracks today's DailySummary as the day warms up.)
 Schedule::call(function () {
-    $expiry = now()->addDay()->startOfDay()->addMinutes(10);
+    $expiry = StationDay::now()->startOfDay()->addDay()->addMinutes(10);
 
     // Phenology (current year and previous year for compare tool)
-    $year = now()->year;
+    $year = StationDay::now()->year;
     foreach ([$year, $year - 1] as $y) {
         $key = "phenology_{$y}";
         Cache::forget($key);
@@ -359,7 +377,8 @@ Schedule::call(function () {
         }
     }
 })
-    ->dailyAt('00:10')
+    ->cron('10,25,40,55 * * * *')
+    ->when($minutesAfterStationMidnight(10))
     ->name('daily-cache-warm')
     ->withoutOverlapping();
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Weather\Supplemental;
 
+use App\Support\StationDay;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 
@@ -18,7 +19,8 @@ final class MeasuredAt
     private const MILLISECONDS_FROM = 100_000_000_000;
 
     /**
-     * Null when the value holds no usable time. A time in the future (a clock
+     * Null when the value holds no usable time. Text without a timezone is
+     * the station's own clock. A time in the future (a clock
      * that runs ahead) counts as now, so it cannot keep old values fresh.
      */
     public static function parse(mixed $value): ?CarbonInterface
@@ -27,7 +29,7 @@ final class MeasuredAt
             $at = match (true) {
                 $value instanceof CarbonInterface => $value->copy(),
                 is_numeric($value) && (float) $value > 0 => self::fromUnix((float) $value),
-                is_string($value) && preg_match('/\d{4}-\d{2}-\d{2}|\d{1,2} \w{3} \d{4}/', $value) === 1 => Carbon::parse(trim($value)),
+                is_string($value) && preg_match('/\d{4}-\d{2}-\d{2}|\d{1,2} \w{3} \d{4}/', $value) === 1 => Carbon::parse(trim($value), StationDay::timezone()),
                 default => null,
             };
         } catch (\Throwable) {

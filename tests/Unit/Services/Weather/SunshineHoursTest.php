@@ -7,11 +7,15 @@ namespace Tests\Unit\Services\Weather;
 use App\Services\Weather\LocalFiles\RealtimeTxtParser;
 use App\Services\Weather\SunshineHoursCalculator;
 use Carbon\Carbon;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Tests\TestCase;
 
 class SunshineHoursTest extends TestCase
 {
+    // The realtime parser reads the timezone of the station, a setting.
+    use RefreshDatabase;
+
     public function test_realtime_parser_reads_cumulus_sunshine_hours_field(): void
     {
         $parts = array_fill(0, 58, '0');

@@ -90,7 +90,7 @@
         : '--';
     $ssrTempVsYesterdayLabel = '--';
     if ($ssrDashboard) {
-        $yesterdayHigh = \App\Models\DailySummary::whereDate('date', now()->subDay()->toDateString())->value('temp_high');
+        $yesterdayHigh = \App\Models\DailySummary::whereDate('date', \App\Support\StationDay::yesterday())->value('temp_high');
         $todayHigh = $ssrDashboard['today']['temp_high'] ?? null;
         if ($todayHigh !== null && $yesterdayHigh !== null && is_numeric($todayHigh) && is_numeric($yesterdayHigh)) {
             $diff = round((float) $todayHigh - (float) $yesterdayHigh, 1);
@@ -703,7 +703,7 @@
 	            // Browser detection for logging
 	            isSafari: /^((?!chrome|android).)*safari/i.test(navigator.userAgent),
 	            isIOS: /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream,
-	            yesterdayHigh: @json(\App\Models\DailySummary::whereDate('date', now()->subDay()->toDateString())->value('temp_high')),
+	            yesterdayHigh: @json(\App\Models\DailySummary::whereDate('date', \App\Support\StationDay::yesterday())->value('temp_high')),
 	        };
         
         // Log browser detection (no longer affects behavior - effects are uniform)

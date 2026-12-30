@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Setting;
+use App\Support\StationDay;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Artisan;
@@ -35,8 +36,8 @@ class SyncWeatherUnderground extends Command
         }
 
         $days = $this->resolveDays();
-        $endDate = now()->toDateString();
-        $startDate = now()->subDays($days - 1)->toDateString();
+        $endDate = StationDay::today();
+        $startDate = StationDay::now()->subDays($days - 1)->toDateString();
 
         $wuStart = Setting::getValue('wunderground.start_date', '');
         if (!empty($wuStart)) {
