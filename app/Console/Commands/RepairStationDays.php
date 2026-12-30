@@ -19,6 +19,12 @@ class RepairStationDays extends Command
     public function handle(StationDayRepair $repair): int
     {
         try {
+            if ($this->option('undo') && $this->option('dry-run')) {
+                $this->error('Use --undo or --dry-run, not both.');
+
+                return Command::FAILURE;
+            }
+
             if ($this->option('undo')) {
                 $result = $repair->undo();
                 $this->info("Put back: {$result['readings']} reading time(s) and {$result['days']} day(s). Left alone: {$result['skipped']} day(s) that changed since.");

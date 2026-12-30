@@ -61,7 +61,11 @@ class StationDayRepairController extends Controller
 
     public function dismiss(): RedirectResponse
     {
-        $this->repair->dismiss();
+        try {
+            $this->repair->dismiss();
+        } catch (RuntimeException $e) {
+            return back()->with('error', __($e->getMessage()));
+        }
 
         return back();
     }

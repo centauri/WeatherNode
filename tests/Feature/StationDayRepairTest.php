@@ -330,8 +330,75 @@ class StationDayRepairTest extends TestCase
         $this->assertSame(1.5, $this->rain('2026-07-02'));
 
         DB::table('daily_summaries')->whereDate('date', '2026-07-03')->update(['temp_high' => 40]);
-        $this->assertSame(2, $this->repair()->undo()['skipped']);
+        $this->assertSame(1, $this->repair()->undo()['skipped']);
         $this->assertEquals(40, DB::table('daily_summaries')->whereDate('date', '2026-07-03')->value('temp_high'));
+    }
+
+    public function test_undo_leaves_days_alone_that_the_repair_skipped(): void
+    {
+        $this->travelTo('2026-07-10 12:00:00');
+        $this->station('America/Chicago');
+        $this->live('America/Chicago', '2026-07-01', 5);
+        $this->oldSummaries();
+        $plan = $this->check();
+
+        // Both happen between the check and the repair, by other means.
+        DB::table('daily_summaries')->whereDate('date', '2026-07-02')->update($plan['changes']['2026-07-02']['set']);
+        DB::table('daily_summaries')->whereDate('date', '2026-07-06')->delete();
+        $this->assertSame(2, $this->repair()->apply()['skipped']);
+
+        $this->repair()->undo();
+        $this->assertSame(0.0, $this->rain('2026-07-02'));
+        $this->assertNull(DailySummary::whereDate('date', '2026-07-06')->first());
+        $this->assertStringStartsWith('04:00', (string) DailySummary::whereDate('date', '2026-07-03')->first()->getRawOriginal('temp_high_time'));
+    }
+
+    public function test_a_right_reading_with_the_same_stored_time_as_the_last_wrong_one_stays(): void
+    {
+        $this->travelTo('2026-07-10 12:00:00');
+        $this->station('Europe/Amsterdam');
+        $this->fileReadings('Europe/Amsterdam', '2026-07-01 11:50', 3);
+        // Upgrade, and the first new file is from exactly two hours later.
+        $fresh = $this->row('2026-07-01 12:00:00', '2026-07-01 12:00:20');
+
+        $this->assertSame(3, $this->check()['moved']);
+        $this->repair()->apply();
+        $this->assertSame('2026-07-01 12:00:00', DB::table('weather_readings')->where('id', $fresh)->value('recorded_at'));
+    }
+
+    public function test_a_file_read_again_for_hours_is_moved_as_a_whole(): void
+    {
+        $this->travelTo('2026-07-10 12:00:00');
+        $this->station('Europe/Amsterdam');
+        $this->fileReadings('Europe/Amsterdam', '2026-07-01 11:50', 3);
+        for ($minutes = 5; $minutes <= 240; $minutes += 5) {
+            $this->row('2026-07-01 12:00:00', Carbon::parse('2026-07-01 10:00:20')->addMinutes($minutes)->format('Y-m-d H:i:s'));
+        }
+
+        $this->assertSame(51, $this->check()['moved']);
+    }
+
+    public function test_hiding_the_message_from_an_old_tab_keeps_undo_available(): void
+    {
+        $this->travelTo('2026-07-10 12:00:00');
+        $this->station('America/Chicago');
+        $this->live('America/Chicago', '2026-07-01', 5);
+        $this->oldSummaries();
+        $this->check();
+        $this->repair()->apply();
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $this->post('/admin/settings/history/day-repair/dismiss')->assertRedirect();
+        $this->assertSame('done', $this->repair()->state()['status']);
+        $this->repair()->undo();
+        $this->assertSame(5.0, $this->rain('2026-07-02'));
+
+        // While the repair runs, the message stays and says why.
+        $lock = Cache::lock('station-day-repair', 60);
+        $lock->get();
+        $this->post('/admin/settings/history/day-repair/dismiss')->assertSessionHas('error');
+        $this->assertSame('open', $this->repair()->state()['status']);
+        $lock->release();
     }
 
     public function test_today_is_left_to_the_daily_summary(): void
@@ -475,6 +542,9 @@ class StationDayRepairTest extends TestCase
         $this->artisan('weather:repair-days')->assertSuccessful();
         $this->assertSame(0.0, $this->rain('2026-07-02'));
         $this->artisan('weather:repair-days')->expectsOutput('Nothing to repair.')->assertSuccessful();
+        $repaired = $this->everything();
+        $this->artisan('weather:repair-days', ['--undo' => true, '--dry-run' => true])->assertFailed();
+        $this->assertSame($repaired, $this->everything());
         $this->artisan('weather:repair-days', ['--undo' => true])->assertSuccessful();
         $this->assertEquals($before, $this->everything());
         $this->artisan('weather:repair-days', ['--undo' => true])->assertFailed();

@@ -472,7 +472,8 @@ class OgImageController extends Controller
             }
 
             return OgImageService::make()->astronomyCard(array_merge($this->baseMeta(), [
-                'date_label'       => StationDay::now()->format('j F Y'),
+                // The sun times are for the day of the server, so the date is too.
+                'date_label'       => now()->format('j F Y'),
                 'sunrise'          => $sunrise ?? '—',
                 'sunset'           => $sunset  ?? '—',
                 'day_length'       => $dayLength ?? '—',

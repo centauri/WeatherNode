@@ -78,7 +78,14 @@ class StationDayRepair
     /** Hide the notice. The repair stays available. */
     public function dismiss(): void
     {
-        $this->remember(['status' => 'dismissed']);
+        $this->locked(function (): array {
+            // An old tab must not hide a finished repair, or it cannot be undone.
+            if (($this->state()['status'] ?? null) === 'open') {
+                $this->remember(['status' => 'dismissed']);
+            }
+
+            return [];
+        });
     }
 
     /** The finished check, when it still fits the current timezones. */
@@ -206,7 +213,8 @@ class StationDayRepair
                 }
             }
 
-            if ($previous !== null && $previous['sure'] && $previous['recorded'] === $current['recorded']) {
+            if ($previous !== null && $previous['sure'] && $previous['recorded'] === $current['recorded']
+                && ! $this->isFreshReading($previous, $current)) {
                 // The same file, read again after the station stopped writing it.
                 $current['shift'] = $previous['shift'];
                 $current['sure'] = true;
@@ -233,6 +241,22 @@ class StationDayRepair
             $plan['phase'] = 'days';
             $plan['days_total'] = DB::table('daily_summaries')->whereDate('date', '<', $plan['before'])->count();
         }
+    }
+
+    /**
+     * A new reading, stored the right way, that happens to have the same time
+     * as the wrong one before it. That takes a gap as long as the difference
+     * between the clocks. A file that is read again has no such gap.
+     */
+    private function isFreshReading(array $previous, array $current): bool
+    {
+        if ($current['created'] === null || $previous['created'] === null) {
+            return false;
+        }
+        $age = $current['created'] - $current['recorded'];
+
+        return $age >= -self::CLOCK_SKEW_SECONDS && $age <= self::FILE_AGE_SECONDS
+            && $current['created'] - $previous['created'] > self::FILE_AGE_SECONDS;
     }
 
     private function moveTogether(array $previous, array $current): bool
@@ -419,13 +443,14 @@ class StationDayRepair
             $result = DB::transaction(function () use ($plan, $backup): array {
                 $this->moveReadings($plan['ranges'], 1);
 
-                $days = $skipped = 0;
+                $days = 0;
+                $skipped = [];
                 foreach ($plan['changes'] as $date => $change) {
                     // A total that changed after the check is no longer ours to replace.
                     $fields = isset($change['remove']) ? ['temp_high', 'temp_low', 'rain_total'] : array_keys($change['set']);
                     $current = DB::table('daily_summaries')->where('id', $change['old']['id'])->first();
                     if ($current === null || ! $this->hasValues((array) $current, $change['old'], $fields)) {
-                        $skipped++;
+                        $skipped[] = (string) $date;
 
                         continue;
                     }
@@ -435,8 +460,8 @@ class StationDayRepair
                     $days++;
                 }
 
-                $result = ['readings' => $plan['moved'], 'days' => $days, 'skipped' => $skipped];
-                $this->remember(['status' => 'done', 'backup' => $backup, 'done_at' => now()->getTimestamp(), 'result' => $result]);
+                $result = ['readings' => $plan['moved'], 'days' => $days, 'skipped' => count($skipped)];
+                $this->remember(['status' => 'done', 'backup' => $backup, 'done_at' => now()->getTimestamp(), 'result' => $result, 'skipped_days' => $skipped]);
 
                 return $result;
             });
@@ -460,11 +485,14 @@ class StationDayRepair
                 throw new RuntimeException('There is no repair to undo.');
             }
 
-            $result = DB::transaction(function () use ($plan): array {
+            // Days the repair did not touch are not ours to put back.
+            $changes = array_diff_key($plan['changes'], array_flip($state['skipped_days'] ?? []));
+
+            $result = DB::transaction(function () use ($plan, $changes): array {
                 $this->moveReadings($plan['ranges'], -1);
 
                 $days = $skipped = 0;
-                foreach ($plan['changes'] as $date => $change) {
+                foreach ($changes as $date => $change) {
                     if (isset($change['remove'])) {
                         $free = DB::table('daily_summaries')->whereDate('date', $date)->doesntExist();
                         $free ? DB::table('daily_summaries')->insert($change['old']) : null;
@@ -484,7 +512,7 @@ class StationDayRepair
                     $days++;
                 }
 
-                $this->remember(['status' => 'open', 'backup' => null, 'done_at' => null, 'result' => null]);
+                $this->remember(['status' => 'open', 'backup' => null, 'done_at' => null, 'result' => null, 'skipped_days' => null]);
 
                 return ['readings' => $plan['moved'], 'days' => $days, 'skipped' => $skipped];
             });
