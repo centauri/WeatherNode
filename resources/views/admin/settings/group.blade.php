@@ -635,6 +635,10 @@
     </form>
 
     @if($group === 'history')
+        @if($dayRepair)
+            @include('admin.settings.partials.station-day-repair')
+        @endif
+
         <div class="mt-8 p-6 bg-gray-50 dark:bg-gray-800/50 rounded-xl">
             <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-4">
                 <div>

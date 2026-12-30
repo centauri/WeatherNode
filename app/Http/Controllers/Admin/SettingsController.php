@@ -580,6 +580,7 @@ class SettingsController extends Controller
             'allGroups' => $this->groups,
             'historySync' => $historySync,
             'wuSyncConfig' => $wuSyncConfig,
+            'dayRepair' => $group === 'history' ? StationDayRepairController::pageData() : null,
             'schedulerStatus' => $schedulerStatus,
             'schedulerTasks' => $schedulerTasks,
             'timezones' => $timezones,

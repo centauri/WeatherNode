@@ -562,6 +562,10 @@ Route::prefix('admin')
         Route::post('/settings/netatmo/disconnect', [\App\Http\Controllers\Admin\NetatmoSettingsController::class, 'disconnect'])->name('settings.netatmo.disconnect');
         Route::post('/settings/nlg/models', [SettingsController::class, 'fetchNlgModels'])->name('settings.nlg.models');
         Route::post('/settings/history/sync', [SettingsController::class, 'syncHistory'])->name('settings.history.sync');
+        Route::post('/settings/history/day-repair/check', [\App\Http\Controllers\Admin\StationDayRepairController::class, 'check'])->name('settings.history.day-repair.check');
+        Route::post('/settings/history/day-repair/apply', [\App\Http\Controllers\Admin\StationDayRepairController::class, 'apply'])->name('settings.history.day-repair.apply');
+        Route::post('/settings/history/day-repair/undo', [\App\Http\Controllers\Admin\StationDayRepairController::class, 'undo'])->name('settings.history.day-repair.undo');
+        Route::post('/settings/history/day-repair/dismiss', [\App\Http\Controllers\Admin\StationDayRepairController::class, 'dismiss'])->name('settings.history.day-repair.dismiss');
         Route::post('/settings/history/wu-sync', [SettingsController::class, 'syncWundergroundHistory'])->name('settings.history.wu-sync');
         Route::post('/settings/advanced/diagnostics', [SettingsController::class, 'downloadAdvancedDiagnostics'])->name('settings.advanced.diagnostics');
         

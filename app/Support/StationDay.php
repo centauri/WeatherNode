@@ -117,6 +117,15 @@ final class StationDay
         return "CASE{$cases} ELSE {$sql} END";
     }
 
+    /** Seconds to add to a stored time to get the station's clock, at one moment. */
+    public static function shiftAt(int $timestamp): int
+    {
+        $at = new \DateTimeImmutable('@'.$timestamp);
+
+        return (new DateTimeZone(self::timezone()))->getOffset($at)
+            - (new DateTimeZone(self::storageTimezone()))->getOffset($at);
+    }
+
     /**
      * Seconds to add to a stored time to get the station's clock, per stretch
      * in which that number stays the same.
@@ -153,7 +162,8 @@ final class StationDay
         return $segments;
     }
 
-    private static function shifted(string $column, int $seconds): string
+    /** SQL for a stored time moved by a number of seconds. */
+    public static function shifted(string $column, int $seconds): string
     {
         if ($seconds === 0) {
             return $column;
@@ -166,7 +176,8 @@ final class StationDay
         };
     }
 
-    private static function storageTimezone(): string
+    /** The timezone readings are stored in. */
+    public static function storageTimezone(): string
     {
         return (string) config('app.timezone', 'UTC');
     }
