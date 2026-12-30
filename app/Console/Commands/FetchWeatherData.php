@@ -439,7 +439,7 @@ class FetchWeatherData extends Command
             if ($format === 'DWL_v2api_demo') {
                 Setting::setValue('weatherlink.demo_mode', '1', 'boolean', 'weatherlink');
             }
-            return $weatherLink->fetch();
+            return $this->unlessAlreadyStored($weatherLink->fetch());
         }
 
         // Wunderground uploads are stored as they arrive; only the summary is left to do.

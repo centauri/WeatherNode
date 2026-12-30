@@ -303,7 +303,7 @@ class WeatherLinkService
      * Retrieves current weather conditions from WeatherLink API.
      * Results are cached for 60 seconds to reduce API calls.
      * 
-     * @return array|null Parsed sensor data, or null on failure
+     * @return array|null Parsed sensor data, empty when no sensor is known, or null on failure
      */
     public function getCurrentConditions(): ?array
     {
@@ -343,6 +343,8 @@ class WeatherLinkService
      * Handles multiple sensor types: ISS (outdoor), Barometer, Indoor, AirLink.
      * 
      * Sensor Types:
+     * - any type with data_structure_type 1 or 2: a Davis console behind a data
+     *   logger, WeatherLinkIP or Vantage Connect. One record with everything in it.
      * - 23: EnviroMonitor Weather Station (data_structure_type 6)
      * - 45: Vantage Pro2 ISS
      * - 323: AirLink Air Quality Sensor (data_structure_type 16)
@@ -375,15 +377,25 @@ class WeatherLinkService
             'pm_10' => null,
             'aqi' => null,
         ];
+        $measuredAt = null;
 
         foreach ($sensors as $sensor) {
             $sensorData = $sensor['data'][0] ?? [];
             $sensorType = $sensor['sensor_type'] ?? 0;
             $dataStructureType = $sensor['data_structure_type'] ?? 0;
 
+            // The sensor type names the device (24 in #188), the structure says what
+            // is in the record. These two hold the same fields as an EnviroMonitor.
+            $isDataLogger = in_array((int) $dataStructureType, [1, 2], true);
+            if ($isDataLogger) {
+                $measuredAt = $sensorData['ts'] ?? $measuredAt;
+                $data['indoor_temperature'] = $this->fahrenheitToCelsius($sensorData['temp_in'] ?? null);
+                $data['indoor_humidity'] = $sensorData['hum_in'] ?? null;
+            }
+
             // EnviroMonitor Weather Station (sensor_type 23, data_structure_type 6)
             // This is the main weather data source for demo station
-            if ($sensorType == 23 && $dataStructureType == 6) {
+            if ($isDataLogger || ($sensorType == 23 && $dataStructureType == 6)) {
                 $data['temperature'] = $this->fahrenheitToCelsius($sensorData['temp_out'] ?? null);
                 $data['feels_like'] = $this->fahrenheitToCelsius($sensorData['heat_index'] ?? $sensorData['wind_chill'] ?? $sensorData['thsw_index'] ?? null);
                 $data['humidity'] = $sensorData['hum_out'] ?? null;
@@ -439,7 +451,22 @@ class WeatherLinkService
             }
         }
 
-        return array_filter($data, fn($v) => $v !== null);
+        $data = array_filter($data, fn($v) => $v !== null);
+
+        if ($data === []) {
+            Log::warning('WeatherLink answered, but with no sensor WeatherNode can read', [
+                'sensors' => array_map(static fn (array $sensor): array => [
+                    'sensor_type' => $sensor['sensor_type'] ?? null,
+                    'data_structure_type' => $sensor['data_structure_type'] ?? null,
+                ], $sensors),
+            ]);
+        } elseif ($measuredAt !== null) {
+            // A logger uploads now and then. With the time of the measurement the
+            // same upload is stored once, and a logger that stopped shows as stale.
+            $data['recorded_at'] = (int) $measuredAt;
+        }
+
+        return $data;
     }
 
     /**

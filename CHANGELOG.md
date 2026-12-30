@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file.
 - Fix the default river stations showing up when you only added your own station (#184)
 - Fix Sky Events listing moon phases a day early in the evening. Each phase now has the date it falls on at the station, whatever the time of your visit (#180)
 - Fix a space before the colon after "Location" in the Dutch and German footer, thanks to @rikwijnen (#191, #192)
+- Fix WeatherLink Cloud v2 returning no data for Davis stations that upload through a data logger, such as a Weather Envoy with the WeatherLink software, thanks to @svalkaer. Test Connection now also says so when WeatherLink answers with sensors WeatherNode does not know (#188)
 
 ## [2026.12.0] - 2026-12-04
 
