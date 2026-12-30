@@ -83,4 +83,31 @@ class DockerDatabaseLayoutTest extends TestCase
 
         $this->assertFalse(DockerDatabaseLayout::isLegacy());
     }
+
+    /**
+     * Shared hosting often limits PHP to its own folders. The setting cannot be
+     * taken back within a process, so this looks from a separate one, with
+     * warnings turned into exceptions the way Laravel does.
+     */
+    public function test_looking_for_a_container_is_no_error_when_the_host_limits_php_to_its_own_folders(): void
+    {
+        $code = <<<'PHP'
+            set_error_handler(function ($level, $message) {
+                if (error_reporting() & $level) {
+                    throw new ErrorException($message);
+                }
+            });
+            function config($key) { return $key === 'database.default' ? 'sqlite' : __DIR__.'/database/database.sqlite'; }
+            function base_path($path) { return __DIR__.'/'.$path; }
+            require $argv[1];
+            echo App\Support\DockerDatabaseLayout::isLegacy() ? 'yes' : 'no';
+            PHP;
+
+        $process = new \Symfony\Component\Process\Process([
+            PHP_BINARY, '-d', 'open_basedir='.app_path(), '-r', $code, app_path('Support/DockerDatabaseLayout.php'),
+        ]);
+        $process->run();
+
+        $this->assertSame('no', $process->getOutput(), $process->getErrorOutput());
+    }
 }

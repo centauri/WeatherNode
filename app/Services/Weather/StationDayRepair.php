@@ -305,12 +305,17 @@ class StationDayRepair
 
     private function checkDay(array &$plan, string $date, array $stored): void
     {
-        [$byServer, $byStation] = $this->readingsOf($date, $plan['ranges']);
+        [$byServer, $byStation, $uncorrected] = $this->readingsOf($date, $plan['ranges']);
 
         // Only touch a total that came from our own readings: adding those up
         // the old way has to give what is stored. That leaves days imported
         // from Weather Underground, or changed by hand, as they are.
         $old = $byServer->isNotEmpty() ? $this->calculator->calculate($byServer, $plan['storage']) : null;
+        if (($old === null || ! $this->cameFrom($old, $stored)) && $uncorrected->isNotEmpty()) {
+            // Made after the upgrade, by station day, but while the readings of
+            // the station file still had the wrong time.
+            $old = $this->calculator->calculate($uncorrected, $plan['station']);
+        }
         if ($old === null || ! $this->cameFrom($old, $stored)) {
             $plan['days_kept']++;
 
@@ -340,9 +345,11 @@ class StationDayRepair
     }
 
     /**
-     * The readings of one day as the server counted it, and as the station does.
+     * The readings of one day as the server counted it, as the station does, and
+     * as the station does with the times not put right yet. The last one is empty
+     * when no times are wrong.
      *
-     * @return array{0: Collection, 1: Collection}
+     * @return array{0: Collection, 1: Collection, 2: Collection}
      */
     private function readingsOf(string $date, array $ranges): array
     {
@@ -357,7 +364,8 @@ class StationDayRepair
             ->orderBy('recorded_at')
             ->get(['id', 'recorded_at', ...self::READING_FIELDS]);
 
-        $byServer = $byStation = [];
+        $byServer = $byStation = $uncorrected = [];
+        $wrongTimes = false;
         foreach ($rows as $row) {
             foreach (self::READING_FIELDS as $field) {
                 $row->{$field} = $row->{$field} !== null ? (float) $row->{$field} : null;
@@ -368,9 +376,13 @@ class StationDayRepair
             if ($onServerDay) {
                 $byServer[] = $row;
             }
+            if ($row->recorded_at >= $start && $row->recorded_at < $end) {
+                $uncorrected[] = $row;
+            }
 
             $seconds = $this->correction((int) $row->id, $ranges);
             if ($seconds !== 0) {
+                $wrongTimes = true;
                 $row = clone $row;
                 $row->recorded_at = $row->recorded_at->copy()->addSeconds($seconds);
             }
@@ -379,7 +391,11 @@ class StationDayRepair
             }
         }
 
-        return [collect($byServer), collect($byStation)->sortBy(static fn ($row) => $row->recorded_at->getTimestamp())->values()];
+        return [
+            collect($byServer),
+            collect($byStation)->sortBy(static fn ($row) => $row->recorded_at->getTimestamp())->values(),
+            collect($wrongTimes ? $uncorrected : []),
+        ];
     }
 
     private function correction(int $id, array $ranges): int

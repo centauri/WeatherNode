@@ -45,6 +45,13 @@ class DeployerService
             ];
         }
 
+        // Unpacking a release can take longer than the 30 seconds PHP often gets
+        // on shared hosting. Being stopped halfway leaves the site in
+        // maintenance mode. Hosts can switch this function off.
+        if (function_exists('set_time_limit')) {
+            set_time_limit(0);
+        }
+
         $startTime = time();
         $updateLog = null;
 

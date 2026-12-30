@@ -302,6 +302,31 @@ class StationDayRepairTest extends TestCase
         $this->assertSame($before, $this->everything()[1]);
     }
 
+    public function test_a_file_station_day_made_again_between_the_upgrade_and_the_repair_is_put_right(): void
+    {
+        $this->travelTo('2026-07-10 12:00:00');
+        foreach (['America/Chicago', 'Europe/Amsterdam'] as $timezone) {
+            DB::table('weather_readings')->delete();
+            DB::table('daily_summaries')->delete();
+            Setting::setValue(StationDayRepair::SETTING, ['status' => 'open'], 'json', 'internal');
+            $this->station($timezone);
+            $ids = $this->fileReadings($timezone, '2026-07-01 00:00', 144, 30);
+            foreach ($ids as $i => $id) {
+                DB::table('weather_readings')->where('id', $id)->update(['temperature' => 10 + $i / 10, 'rain_daily' => intdiv($i, 48)]);
+            }
+            $this->oldSummaries();
+            $right = DailySummary::whereDate('date', '2026-07-02')->first()->only(['temp_high', 'temp_low', 'temp_avg', 'rain_total', 'temp_high_time']);
+
+            // The new version, while the times are still wrong.
+            $this->artisan('weather:summarize', ['date' => '2026-07-02']);
+            $this->assertNotEquals($right['temp_low'].$right['temp_high'], DailySummary::whereDate('date', '2026-07-02')->first()->temp_low.DailySummary::whereDate('date', '2026-07-02')->first()->temp_high);
+
+            $this->assertSame(0, $this->check()['days_kept'], $timezone);
+            $this->repair()->apply();
+            $this->assertEquals($right, DailySummary::whereDate('date', '2026-07-02')->first()->only(array_keys($right)), $timezone);
+        }
+    }
+
     public function test_days_from_another_source_are_kept(): void
     {
         $this->travelTo('2026-07-10 12:00:00');
