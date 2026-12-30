@@ -21,6 +21,7 @@ All notable changes to this project will be documented in this file.
 - New: repair old day totals. Totals saved by older versions can be wrong when the server and your station are in different timezones. The admin area shows a message when this can apply to you. Go to Settings → History, check your history, look at what would change and then choose **Repair history**. The check changes nothing, days from another source such as Weather Underground stay as they are, and **Undo repair** puts the old values back. `php artisan weather:repair-days` does the same (`--dry-run` to look, `--undo` to go back). All-time and yearly records are not changed (#193)
 - Fix the whole admin area giving a server error on shared hosting with SQLite, when the host limits PHP to its own folders (`open_basedir`)
 - Fix the one-click update leaving the site in maintenance mode when the host stops it halfway because of a short PHP time limit. The update is now unpacked before the site goes into maintenance mode, and asks for more time where the host allows it. This works from the next update on, because an update is done by the version you already have. If it happens now, run `php artisan up` or delete `storage/framework/down`
+- The installation guides now say that PHP 8.4.1 or newer is needed. They said 8.2, but every release so far already needed 8.4.1, and the site does not start on an older version
 
 ## [2026.12.0] - 2026-12-04
 
