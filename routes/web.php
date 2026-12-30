@@ -26,12 +26,13 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 */
 Route::get('/manifest.json', function () {
-    $location = \App\Models\Setting::stationLocation() ?: 'Weather';
+    $location = \App\Models\Setting::stationLocation();
+    $name = \App\Models\Setting::getValue('station.name', 'WeatherNode' . (!empty($location) ? ' - ' . $location : ''));
 
     return response()->json([
-        'name' => "WeatherNode - {$location}",
-        'short_name' => 'WeatherNode',
-        'description' => \App\Models\Setting::getValue('seo.site_description', "Local weather station data for {$location}"),
+        'name' => $name,
+        'short_name' => $name,
+        'description' => \App\Models\Setting::getValue('seo.site_description', 'Local weather station data' . (!empty($location) ? ' for ' . $location : '')),
         'start_url' => '/',
         'scope' => '/',
         'display' => 'standalone',
