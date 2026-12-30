@@ -46,8 +46,7 @@ class DeployerService
         }
 
         // Unpacking a release can take longer than the 30 seconds PHP often gets
-        // on shared hosting. Being stopped halfway leaves the site in
-        // maintenance mode. Hosts can switch this function off.
+        // on shared hosting. Hosts can switch this function off.
         if (function_exists('set_time_limit')) {
             set_time_limit(0);
         }
@@ -63,6 +62,20 @@ class DeployerService
                 'deployed_by' => $userId,
                 'validation_results' => $validationResults,
             ]);
+
+            // Unpack first, while the site is still online. This is the longest
+            // step and touches nothing that is in use. If the host stops PHP
+            // halfway, the site keeps running on the version it has.
+            $this->ensureDirectoriesExist();
+
+            // Extract ZIP to new release directory
+            $releaseDir = $this->releasesPath . '/' . $version;
+            if (!File::exists($releaseDir)) {
+                File::makeDirectory($releaseDir, 0755, true);
+            }
+
+            $this->extractZip($zipPath, $releaseDir);
+
             // Create backup before update
             $backupResult = null;
             if (config('updater.backup_enabled', true)) {
@@ -82,17 +95,6 @@ class DeployerService
 
             // Put site in maintenance mode
             Artisan::call('down', ['--render' => 'errors::503', '--retry' => '60']);
-
-            // Create directories if they don't exist
-            $this->ensureDirectoriesExist();
-
-            // Extract ZIP to new release directory
-            $releaseDir = $this->releasesPath . '/' . $version;
-            if (!File::exists($releaseDir)) {
-                File::makeDirectory($releaseDir, 0755, true);
-            }
-
-            $this->extractZip($zipPath, $releaseDir);
 
             // Link shared directories
             $this->linkSharedDirectories($releaseDir);

@@ -20,7 +20,7 @@ All notable changes to this project will be documented in this file.
 - Fix stations that send a file, such as Cumulus `realtime.txt` or `clientraw.txt`, showing as offline when the server runs in another timezone. The time in the file is now read as local time at the station (#193)
 - New: repair old day totals. Totals saved by older versions can be wrong when the server and your station are in different timezones. The admin area shows a message when this can apply to you. Go to Settings → History, check your history, look at what would change and then choose **Repair history**. The check changes nothing, days from another source such as Weather Underground stay as they are, and **Undo repair** puts the old values back. `php artisan weather:repair-days` does the same (`--dry-run` to look, `--undo` to go back). All-time and yearly records are not changed (#193)
 - Fix the whole admin area giving a server error on shared hosting with SQLite, when the host limits PHP to its own folders (`open_basedir`)
-- Fix the one-click update being stopped halfway on hosts with a short PHP time limit, which left the site in maintenance mode. This works from the next update on, because an update is done by the version you already have. If it happens now, run `php artisan up` or delete `storage/framework/down`
+- Fix the one-click update leaving the site in maintenance mode when the host stops it halfway because of a short PHP time limit. The update is now unpacked before the site goes into maintenance mode, and asks for more time where the host allows it. This works from the next update on, because an update is done by the version you already have. If it happens now, run `php artisan up` or delete `storage/framework/down`
 
 ## [2026.12.0] - 2026-12-04
 
