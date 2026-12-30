@@ -23,17 +23,7 @@
         $enabled = (bool) RiverProviderRegistry::getSetting($providerId, 'enabled', false);
 
         // Selected stations
-        $stationsRaw = RiverProviderRegistry::getSetting(
-            $providerId, 'stations',
-            $providerId === 'rws' ? null : null
-        );
-        $stations = is_string($stationsRaw)
-            ? (json_decode($stationsRaw, true) ?? \App\Services\River\RiverProviderRegistry::defaultStations($providerId))
-            : ($stationsRaw ?? \App\Services\River\RiverProviderRegistry::defaultStations($providerId));
-        $stations = array_values(array_filter((array) $stations, fn ($v) => is_string($v) && !is_numeric($v) && $v !== ''));
-        if (empty($stations)) {
-            $stations = \App\Services\River\RiverProviderRegistry::defaultStations($providerId);
-        }
+        $stations = RiverProviderRegistry::selectedStations($providerId);
 
         // Custom stations
         $customRaw      = RiverProviderRegistry::getSetting($providerId, 'custom_stations', '[]');
