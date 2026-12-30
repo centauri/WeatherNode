@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\DailySummary;
+use App\Support\StationDay;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Http;
 use Carbon\Carbon;
@@ -55,7 +56,7 @@ class ImportFromWeatherUnderground extends Command
             // End at Dec 31 of the year or today, whichever is earlier
             $endDate = Carbon::createFromDate($year, 12, 31);
             if ($endDate->isFuture()) {
-                $endDate = Carbon::yesterday();
+                $endDate = Carbon::parse(StationDay::yesterday());
             }
         }
 

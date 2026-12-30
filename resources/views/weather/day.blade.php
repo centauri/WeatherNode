@@ -41,7 +41,7 @@
                     ← {{ $prevDay->locale($locale)->translatedFormat('j M') }}
                 </a>
             @endif
-            @if($nextDay->lte(now()))
+            @if($nextDay->format('Y-m-d') <= \App\Support\StationDay::today())
                 <a href="{{ route('history.day', $nextDay->format('Y-m-d')) }}" 
                    class="px-4 py-2 bg-ui-overlay/10 hover:bg-ui-overlay/20 rounded-lg transition">
                     {{ $nextDay->locale($locale)->translatedFormat('j M') }} →

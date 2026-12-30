@@ -79,11 +79,13 @@ return [
     | will be used by the PHP date and date-time functions. The timezone
     | is set to "UTC" by default as it is suitable for most use cases.
     |
-    | On production, set APP_TIMEZONE in .env to match your station timezone
-    | (e.g. Europe/Amsterdam) so that scheduled polling (weather:poll-external,
-    | astronomy, etc.) runs on the hour in local time and "last run" displays
-    | are correct. If left unset (UTC), tasks run at :00 UTC and can appear
-    | one hour behind in CET/CEST.
+    | Weather readings are stored in this timezone. History, day totals and the
+    | dashboard convert them to the station timezone from the admin settings
+    | (see App\Support\StationDay), so the two do not have to match. Log times
+    | and "last run" times in the admin do use this one.
+    |
+    | Do not change APP_TIMEZONE once there are readings: the older ones would
+    | then be read in the wrong timezone.
     |
     */
 

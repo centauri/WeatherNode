@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\StationDay;
 use App\Support\WindCompass;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -200,11 +201,21 @@ class WeatherReading extends Model
     }
 
     /**
+     * Get the readings of one day at the station (Y-m-d)
+     */
+    public function scopeOnStationDay($query, string $date)
+    {
+        [$start, $end] = StationDay::bounds($date);
+
+        return $query->where('recorded_at', '>=', $start)->where('recorded_at', '<', $end);
+    }
+
+    /**
      * Get today's readings
      */
     public function scopeToday($query)
     {
-        return $query->whereDate('recorded_at', today());
+        return $query->onStationDay(StationDay::today());
     }
 
     /**

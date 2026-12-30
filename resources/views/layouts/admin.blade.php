@@ -742,6 +742,7 @@
                 @include('admin.partials.setup-pending-notice')
                 @include('admin.partials.update-available-notice')
                 @include('admin.partials.legacy-database-notice')
+                @include('admin.partials.station-day-repair-notice')
                 @yield('content')
             </main>
 

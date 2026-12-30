@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\DailySummary;
+use App\Support\StationDay;
 use Carbon\Carbon;
 
 /**
@@ -101,7 +102,7 @@ class FireWeatherCalculator
      */
     public function rollingRainTotal(int $days = 30): ?float
     {
-        $since = Carbon::today()->subDays($days - 1)->toDateString();
+        $since = StationDay::now()->subDays($days - 1)->toDateString();
 
         $total = DailySummary::where('date', '>=', $since)
             ->sum('rain_total');
@@ -147,7 +148,7 @@ class FireWeatherCalculator
      */
     public function historicalData(int $daysBack = 90): array
     {
-        $since = Carbon::today()->subDays($daysBack - 1)->toDateString();
+        $since = StationDay::now()->subDays($daysBack - 1)->toDateString();
 
         $rows = DailySummary::where('date', '>=', $since)
             ->orderBy('date')

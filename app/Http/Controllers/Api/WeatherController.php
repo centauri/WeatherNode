@@ -19,6 +19,7 @@ use App\Services\Forecast\ForecastServiceFactory;
 use App\Services\Forecast\KnmiHarmonieService;
 use App\Contracts\Nlg\Narrator;
 use App\Services\Nlg\ForecastNlgCacheService;
+use App\Support\StationDay;
 use App\Support\StatTileRegistry;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -60,7 +61,7 @@ class WeatherController extends Controller
      */
     public function today(): JsonResponse
     {
-        $summary = DailySummary::forDate(today());
+        $summary = DailySummary::forDate(StationDay::today());
         
         // Calculate from readings if no summary exists
         if (!$summary) {
@@ -73,12 +74,16 @@ class WeatherController extends Controller
                 ]);
             }
 
+            $clock = static fn (?WeatherReading $reading): ?string => $reading?->recorded_at !== null
+                ? StationDay::local($reading->recorded_at)->format('H:i')
+                : null;
+
             $summary = [
-                'date' => today()->toDateString(),
+                'date' => StationDay::today(),
                 'temp_high' => $readings->max('temperature'),
-                'temp_high_time' => $readings->sortByDesc('temperature')->first()?->recorded_at?->format('H:i'),
+                'temp_high_time' => $clock($readings->sortByDesc('temperature')->first()),
                 'temp_low' => $readings->min('temperature'),
-                'temp_low_time' => $readings->sortBy('temperature')->first()?->recorded_at?->format('H:i'),
+                'temp_low_time' => $clock($readings->sortBy('temperature')->first()),
                 'temp_avg' => round($readings->avg('temperature'), 1),
                 'humidity_high' => $readings->max('humidity'),
                 'humidity_low' => $readings->min('humidity'),
@@ -87,7 +92,7 @@ class WeatherController extends Controller
                 'rain_rate_max' => $readings->max('rain_rate'),
                 'wind_avg' => round($readings->avg('wind_speed'), 1),
                 'wind_max' => $readings->max('wind_gust'),
-                'wind_max_time' => $readings->sortByDesc('wind_gust')->first()?->recorded_at?->format('H:i'),
+                'wind_max_time' => $clock($readings->sortByDesc('wind_gust')->first()),
                 'pressure_high' => $readings->max('pressure_rel'),
                 'pressure_low' => $readings->min('pressure_rel'),
                 'uv_max' => $readings->max('uv_index'),

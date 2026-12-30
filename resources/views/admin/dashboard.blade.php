@@ -456,7 +456,7 @@
                 <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
                     @foreach($recentReadings as $reading)
                     <tr>
-                        <td class="px-4 py-2 text-sm text-gray-900 dark:text-white">{{ $reading->recorded_at->format('d-m H:i') }}</td>
+                        <td class="px-4 py-2 text-sm text-gray-900 dark:text-white">{{ \App\Support\StationDay::local($reading->recorded_at)->format('d-m H:i') }}</td>
                         <td class="px-4 py-2 text-sm text-gray-900 dark:text-white">
                             {{ $reading->temperature !== null ? $unit->temperature($reading->temperature, $activeUnits) : '--' }}
                         </td>

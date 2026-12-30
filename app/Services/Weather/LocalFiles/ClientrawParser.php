@@ -3,6 +3,7 @@
 namespace App\Services\Weather\LocalFiles;
 
 use App\Services\Weather\Normalization\UnitConverter;
+use App\Support\StationDay;
 use Carbon\Carbon;
 
 class ClientrawParser
@@ -87,6 +88,7 @@ class ClientrawParser
         return array_filter($data, static fn ($value) => $value !== null);
     }
 
+    /** The file holds the station's own clock, without a timezone. */
     private function parseTimestamp(array $parts): ?Carbon
     {
         $hour = $this->getInt($parts, 29);
@@ -100,7 +102,7 @@ class ClientrawParser
             return null;
         }
 
-        return Carbon::create($year, $month, $day, $hour, $minute, $second);
+        return Carbon::create($year, $month, $day, $hour, $minute, $second, StationDay::timezone());
     }
 
     private function getFloat(array $parts, int $index): ?float

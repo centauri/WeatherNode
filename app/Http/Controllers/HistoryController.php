@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\DailySummary;
 use App\Models\Setting;
 use App\Models\WeatherReading;
+use App\Support\StationDay;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,8 +19,8 @@ class HistoryController extends Controller
      */
     public function index(Request $request)
     {
-        $year = $request->input('year', now()->year);
-        $month = $request->input('month', now()->month);
+        $year = $request->input('year', StationDay::now()->year);
+        $month = $request->input('month', StationDay::now()->month);
 
         $summaries = DailySummary::forMonth($year, $month)
             ->orderBy('date')
@@ -41,7 +42,7 @@ class HistoryController extends Controller
         }
 
         if (empty($availableYears)) {
-            $availableYears = [now()->year];
+            $availableYears = [StationDay::now()->year];
         }
 
         $monthlyStats = [
@@ -54,12 +55,14 @@ class HistoryController extends Controller
         ];
 
         $monthStart = Carbon::create($year, $month, 1)->startOfDay();
-        $monthEnd = (clone $monthStart)->endOfMonth()->endOfDay();
+        [$from, $until] = StationDay::bounds($monthStart->toDateString(), $monthStart->copy()->endOfMonth()->toDateString());
+        $localTime = StationDay::localColumn($from, $until);
         $daysInMonth = $monthStart->daysInMonth;
         $summaryByDay = $summaries->keyBy(fn ($summary) => (int) $summary->date->format('j'));
         $fallbackByDate = WeatherReading::query()
-            ->whereBetween('recorded_at', [$monthStart, $monthEnd])
-            ->selectRaw('DATE(recorded_at) as day_date')
+            ->where('recorded_at', '>=', $from)
+            ->where('recorded_at', '<', $until)
+            ->selectRaw("DATE({$localTime}) as day_date")
             ->selectRaw('AVG(pressure_rel) as pressure_avg')
             ->selectRaw('AVG(wind_direction) as wind_dir_avg')
             ->selectRaw('AVG(dew_point) as dew_point_avg')
@@ -162,7 +165,7 @@ class HistoryController extends Controller
             return null;
         }
 
-        return Carbon::parse($first)->startOfDay();
+        return Carbon::parse(StationDay::of(Carbon::parse($first)));
     }
 
     public function day(Request $request, string $date)
@@ -180,7 +183,7 @@ class HistoryController extends Controller
         // from the first real day back to the year 1800, in every language.
         $firstRecordedDay = $this->firstRecordedDay();
 
-        if ($dateObj->isAfter(now()->startOfDay())
+        if ($dateString > StationDay::today()
             || ($firstRecordedDay !== null && $dateObj->lt($firstRecordedDay))) {
             abort(404);
         }
@@ -189,7 +192,7 @@ class HistoryController extends Controller
 
         // IMPORTANT: do NOT eager-load all readings here (can be thousands of rows).
         // We'll load the big table asynchronously via `dayReadings()` to keep the initial page fast.
-        $readingsQuery = WeatherReading::whereDate('recorded_at', $dateString);
+        $readingsQuery = WeatherReading::onStationDay($dateString);
         $readingsCount = (clone $readingsQuery)->count();
 
         // Initial table pagination state (URL-shareable via query params)
@@ -237,14 +240,14 @@ class HistoryController extends Controller
                     $tempHighTime = (clone $readingsQuery)
                         ->where('temperature', $tempHigh)
                         ->orderBy('recorded_at')
-                        ->value(DB::raw("TIME(recorded_at)"));
+                        ->value('recorded_at');
                 }
                 $tempLowTime = null;
                 if ($tempLow !== null) {
                     $tempLowTime = (clone $readingsQuery)
                         ->where('temperature', $tempLow)
                         ->orderBy('recorded_at')
-                        ->value(DB::raw("TIME(recorded_at)"));
+                        ->value('recorded_at');
                 }
                 $windMaxTime = null;
                 if ($windMax !== null) {
@@ -253,22 +256,24 @@ class HistoryController extends Controller
                         $windMaxTime = (clone $readingsQuery)
                             ->where('wind_gust', $baseAgg->wind_gust_max)
                             ->orderBy('recorded_at')
-                            ->value(DB::raw("TIME(recorded_at)"));
+                            ->value('recorded_at');
                     } else {
                         $windMaxTime = (clone $readingsQuery)
                             ->where('wind_speed', $baseAgg->wind_speed_max)
                             ->orderBy('recorded_at')
-                            ->value(DB::raw("TIME(recorded_at)"));
+                            ->value('recorded_at');
                     }
                 }
+
+                $clock = static fn (?Carbon $at): ?string => $at !== null ? StationDay::local($at)->format('H:i:s') : null;
 
                 $summary = DailySummary::updateOrCreate(
                     ['date' => $dateString],
                     [
                         'temp_high' => $tempHigh,
-                        'temp_high_time' => $tempHighTime,
+                        'temp_high_time' => $clock($tempHighTime),
                         'temp_low' => $tempLow,
-                        'temp_low_time' => $tempLowTime,
+                        'temp_low_time' => $clock($tempLowTime),
                         'temp_avg' => $baseAgg?->temp_avg !== null ? round((float) $baseAgg->temp_avg, 1) : null,
                         'humidity_high' => $baseAgg?->humidity_high !== null ? (int) $baseAgg->humidity_high : null,
                         'humidity_low' => $baseAgg?->humidity_low !== null ? (int) $baseAgg->humidity_low : null,
@@ -277,7 +282,7 @@ class HistoryController extends Controller
                         'pressure_low' => $baseAgg?->pressure_low,
                         'pressure_avg' => $baseAgg?->pressure_avg !== null ? round((float) $baseAgg->pressure_avg, 1) : null,
                         'wind_max' => $windMax,
-                        'wind_max_time' => $windMaxTime,
+                        'wind_max_time' => $clock($windMaxTime),
                         'wind_avg' => $baseAgg?->wind_avg !== null ? round((float) $baseAgg->wind_avg, 1) : null,
                         'wind_dominant_direction' => $baseAgg?->wind_direction_avg !== null
                             ? (((int) round((float) $baseAgg->wind_direction_avg) % 360) + 360) % 360
@@ -324,10 +329,11 @@ class HistoryController extends Controller
         ];
 
         $driver = DB::connection()->getDriverName();
+        $localTime = StationDay::localColumn(...StationDay::bounds($dateString));
         $hourExpr = match ($driver) {
-            'sqlite' => "strftime('%H', recorded_at)",
-            'pgsql' => "to_char(recorded_at, 'HH24')",
-            default => "DATE_FORMAT(recorded_at, '%H')", // mysql / mariadb
+            'sqlite' => "strftime('%H', {$localTime})",
+            'pgsql' => "to_char({$localTime}, 'HH24')",
+            default => "DATE_FORMAT({$localTime}, '%H')", // mysql / mariadb
         };
 
         $hourlyRows = (clone $readingsQuery)
@@ -363,7 +369,7 @@ class HistoryController extends Controller
             $row = $hourlyRows->get($hourStr);
             
             $chartTimes[] = $hourStr . ':00';
-            $chartDates[] = $dateObj->copy()->setTime($hour, 0)->format('Y-m-d H:i:s');
+            $chartDates[] = "{$dateString} {$hourStr}:00:00";
             
             if ($row) {
                 $chartSeries['temp_high'][] = $row->temp_high !== null ? (float) $row->temp_high : null;
@@ -517,7 +523,7 @@ class HistoryController extends Controller
      */
     public function year(Request $request)
     {
-        $year = $request->input('year', now()->year);
+        $year = $request->input('year', StationDay::now()->year);
 
         $driver = DB::connection()->getDriverName();
         if ($driver === 'sqlite') {
@@ -533,7 +539,7 @@ class HistoryController extends Controller
         }
 
         if (empty($availableYears)) {
-            $availableYears = [now()->year];
+            $availableYears = [StationDay::now()->year];
         }
 
         $summaries = DailySummary::forYear($year)->orderBy('date')->get();
@@ -658,7 +664,7 @@ class HistoryController extends Controller
         $perPage = (int) $request->query('per_page', 60);
         $perPage = max(60, min(2000, $perPage));
 
-        $paginator = WeatherReading::whereDate('recorded_at', $dateString)
+        $paginator = WeatherReading::onStationDay($dateString)
             ->orderBy('recorded_at')
             ->select([
                 'recorded_at',
@@ -682,9 +688,10 @@ class HistoryController extends Controller
             ])
             ->paginate($perPage);
 
-        $data = $paginator->getCollection()->map(static function (WeatherReading $reading): array {
+        $timezone = StationDay::timezone();
+        $data = $paginator->getCollection()->map(static function (WeatherReading $reading) use ($timezone): array {
             return [
-                'time' => $reading->recorded_at?->format('H:i'),
+                'time' => $reading->recorded_at?->setTimezone($timezone)->format('H:i'),
                 'temperature' => $reading->temperature,
                 'feels_like' => $reading->feels_like,
                 'dew_point' => $reading->dew_point,

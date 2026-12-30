@@ -8,6 +8,7 @@ use App\Models\WeatherReading;
 use App\Services\FireWeatherCalculator;
 use App\Services\OgImageService;
 use App\Support\OgAppearance;
+use App\Support\StationDay;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
 
@@ -55,6 +56,35 @@ class OgImageController extends Controller
         if (!$this->ogEnabled()) {
             abort(404);
         }
+    }
+
+    /**
+     * Hourly forecast entries (UTC) grouped by the day they fall on at the station.
+     */
+    private function hourlyByStationDay(array $forecast): array
+    {
+        $timezone = StationDay::timezone();
+        $byDay = [];
+        foreach ($forecast as $fc) {
+            $time = \Carbon\Carbon::parse($fc['time'], 'UTC')->setTimezone($timezone);
+            $dayKey = $time->toDateString();
+            $byDay[$dayKey]['temps'][]  = $fc['temperature'];
+            $byDay[$dayKey]['precip']   = ($byDay[$dayKey]['precip'] ?? 0)
+                + (float)($fc['precipitation_1h'] ?? $fc['precipitation_6h'] ?? 0);
+            if (isset($fc['wind_speed'])) {
+                $byDay[$dayKey]['winds'][] = $fc['wind_speed'];
+            }
+            if (!empty($fc['symbol'])) {
+                $hour = $time->hour;
+                if ($hour >= 8 && $hour <= 18) {
+                    $byDay[$dayKey]['day_symbols'][] = $fc['symbol'];
+                } else {
+                    $byDay[$dayKey]['all_symbols'][] = $fc['symbol'];
+                }
+            }
+        }
+
+        return $byDay;
     }
 
     /**
@@ -124,7 +154,7 @@ class OgImageController extends Controller
             'station_name'     => Setting::stationName(),
             'station_location' => Setting::stationLocation() ?: Setting::stationName(),
             'domain'           => parse_url(config('app.url', url('/')), PHP_URL_HOST) ?? url('/'),
-            'updated_at'       => now(),
+            'updated_at'       => StationDay::now(),
         ];
     }
 
@@ -190,32 +220,14 @@ class OgImageController extends Controller
 
             $days = [];
             if ($forecastRaw && isset($forecastRaw['forecast'])) {
-                $today = now()->startOfDay();
+                $today = \Carbon\Carbon::parse(StationDay::today());
 
                 // Detect hourly (time + temperature) vs daily (date + temp_max) format.
                 $first    = $forecastRaw['forecast'][0] ?? [];
                 $isHourly = isset($first['time']) && isset($first['temperature']);
 
                 if ($isHourly) {
-                    // Group hourly entries by UTC date, then aggregate per day.
-                    $byDay = [];
-                    foreach ($forecastRaw['forecast'] as $fc) {
-                        $dayKey = substr($fc['time'], 0, 10);
-                        $byDay[$dayKey]['temps'][]  = $fc['temperature'];
-                        $byDay[$dayKey]['precip']   = ($byDay[$dayKey]['precip'] ?? 0)
-                            + (float)($fc['precipitation_1h'] ?? $fc['precipitation_6h'] ?? 0);
-                        if (isset($fc['wind_speed'])) {
-                            $byDay[$dayKey]['winds'][] = $fc['wind_speed'];
-                        }
-                        if (!empty($fc['symbol'])) {
-                            $hour = (int)substr($fc['time'], 11, 2);
-                            if ($hour >= 8 && $hour <= 18) {
-                                $byDay[$dayKey]['day_symbols'][] = $fc['symbol'];
-                            } else {
-                                $byDay[$dayKey]['all_symbols'][] = $fc['symbol'];
-                            }
-                        }
-                    }
+                    $byDay = $this->hourlyByStationDay($forecastRaw['forecast']);
 
                     foreach ($byDay as $dayKey => $data) {
                         if (count($days) >= 3) break;
@@ -282,7 +294,7 @@ class OgImageController extends Controller
             abort(404);
         }
 
-        return $this->cachedPng("og_history_{$date}", now()->endOfDay()->addMinute(), function () use ($date) {
+        return $this->cachedPng("og_history_{$date}", StationDay::now()->endOfDay()->addMinute(), function () use ($date) {
             $summary = DailySummary::where('date', $date)->first();
             $units   = $this->unitLabels();
 
@@ -308,7 +320,7 @@ class OgImageController extends Controller
     {
         $this->checkEnabled();
 
-        $year = $year ? (int)$year : (int)date('Y');
+        $year = $year ? (int)$year : StationDay::now()->year;
         if ($year < 1900 || $year > 2100) abort(404);
 
         return $this->cachedPng("og_statistics_{$year}", now()->addHours(6), function () use ($year) {
@@ -460,6 +472,7 @@ class OgImageController extends Controller
             }
 
             return OgImageService::make()->astronomyCard(array_merge($this->baseMeta(), [
+                // The sun times are for the day of the server, so the date is too.
                 'date_label'       => now()->format('j F Y'),
                 'sunrise'          => $sunrise ?? '—',
                 'sunset'           => $sunset  ?? '—',

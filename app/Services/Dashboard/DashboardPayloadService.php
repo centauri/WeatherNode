@@ -4,6 +4,7 @@ namespace App\Services\Dashboard;
 
 use App\Support\BatteryStatus;
 use App\Support\ExtraSensors;
+use App\Support\StationDay;
 use App\Support\SupplementalFeeds;
 use App\Models\DailySummary;
 use App\Models\Setting;
@@ -279,9 +280,8 @@ class DashboardPayloadService
 
         // Get today's summary from cache or calculate quickly from DB (station timezone)
         $stationTz = Setting::timezone();
-        $todaySummary = Cache::remember('today_summary_' . $stationTz, 300, function () use ($stationTz) {
-            $today = Carbon::today($stationTz)->format('Y-m-d');
-            $readings = WeatherReading::whereDate('recorded_at', $today)->get();
+        $todaySummary = Cache::remember('today_summary_' . $stationTz, 300, function () {
+            $readings = WeatherReading::today()->get();
             if ($readings->isEmpty()) {
                 return null;
             }
@@ -917,7 +917,7 @@ class DashboardPayloadService
         $source = Setting::getValue('livedata.rain_yearly_source', 'station');
 
         if ($source === 'calculated') {
-            $year = now()->year;
+            $year = StationDay::now()->year;
 
             $yearlyTotal = DailySummary::whereYear('date', $year)
                 ->sum('rain_total');

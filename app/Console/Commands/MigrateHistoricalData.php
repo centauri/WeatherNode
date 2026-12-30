@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\DailySummary;
 use App\Models\ClimateRecord;
 use App\Models\WeatherReading;
+use App\Support\StationDay;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 use Carbon\Carbon;
@@ -267,6 +268,7 @@ class MigrateHistoricalData extends Command
         $windSpeeds = [];
         $windGusts = [];
         $lastRainDaily = 0;
+        $timezone = StationDay::timezone();
 
         while (($row = fgetcsv($handle)) !== false) {
             if (count($row) !== count($headers)) {
@@ -281,7 +283,8 @@ class MigrateHistoricalData extends Command
             }
 
             try {
-                $recordedAt = Carbon::parse($time);
+                // The export holds local time; readings are stored in the server's timezone.
+                $recordedAt = Carbon::parse($time, $timezone)->setTimezone(config('app.timezone'));
             } catch (\Exception $e) {
                 continue;
             }

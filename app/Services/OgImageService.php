@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Setting;
 use App\Support\OgAppearance;
+use App\Support\StationDay;
 use Intervention\Image\ImageManager;
 use Intervention\Image\Interfaces\ImageInterface;
 use Intervention\Image\Drivers\Gd\Driver as GdDriver;
@@ -1088,7 +1089,8 @@ class OgImageService
                 [$ssH, $ssM] = explode(':', $sunset);
                 $srMins  = (int)$srH * 60 + (int)$srM;
                 $ssMins  = (int)$ssH * 60 + (int)$ssM;
-                $nowMins = (int)now()->format('H') * 60 + (int)now()->format('i');
+                $now     = StationDay::now();
+                $nowMins = $now->hour * 60 + $now->minute;
 
                 if ($ssMins > $srMins && $nowMins >= $srMins && $nowMins <= $ssMins) {
                     // Daytime: place the sun dot at its bezier position

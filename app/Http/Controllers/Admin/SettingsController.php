@@ -27,6 +27,7 @@ use App\Support\AviationScene;
 use App\Support\CustomTheme;
 use App\Support\MenuFeatureMap;
 use App\Support\PublicAppearance;
+use App\Support\StationDay;
 use App\Support\StatTileRegistry;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -579,6 +580,7 @@ class SettingsController extends Controller
             'allGroups' => $this->groups,
             'historySync' => $historySync,
             'wuSyncConfig' => $wuSyncConfig,
+            'dayRepair' => $group === 'history' ? StationDayRepairController::pageData() : null,
             'schedulerStatus' => $schedulerStatus,
             'schedulerTasks' => $schedulerTasks,
             'timezones' => $timezones,
@@ -3006,7 +3008,15 @@ class SettingsController extends Controller
 
     private function getReadingDates()
     {
-        return WeatherReading::selectRaw('DATE(recorded_at) as date')
+        $first = WeatherReading::min('recorded_at');
+        if ($first === null) {
+            return collect();
+        }
+
+        // Dates at the station, not on the server.
+        $local = StationDay::localColumn(\Carbon\Carbon::parse($first), \Carbon\Carbon::parse(WeatherReading::max('recorded_at')));
+
+        return WeatherReading::selectRaw("DATE({$local}) as date")
             ->distinct()
             ->orderBy('date')
             ->pluck('date')
@@ -3026,7 +3036,7 @@ class SettingsController extends Controller
 
     private function generateSummaryForDate(string $date): bool
     {
-        $readings = WeatherReading::whereDate('recorded_at', $date)->get();
+        $readings = WeatherReading::onStationDay($date)->get();
 
         if ($readings->isEmpty()) {
             return false;
@@ -3036,9 +3046,12 @@ class SettingsController extends Controller
         $tempLow = $readings->min('temperature');
         $windMax = $readings->max('wind_gust');
 
-        $tempHighTime = optional($readings->firstWhere('temperature', $tempHigh))->recorded_at?->format('H:i:s');
-        $tempLowTime = optional($readings->firstWhere('temperature', $tempLow))->recorded_at?->format('H:i:s');
-        $windMaxTime = optional($readings->firstWhere('wind_gust', $windMax))->recorded_at?->format('H:i:s');
+        $clock = static fn (?WeatherReading $reading): ?string => $reading?->recorded_at !== null
+            ? StationDay::local($reading->recorded_at)->format('H:i:s')
+            : null;
+        $tempHighTime = $clock($readings->firstWhere('temperature', $tempHigh));
+        $tempLowTime = $clock($readings->firstWhere('temperature', $tempLow));
+        $windMaxTime = $clock($readings->firstWhere('wind_gust', $windMax));
         $windDirections = $readings
             ->pluck('wind_direction')
             ->filter(static fn ($direction) => $direction !== null);
