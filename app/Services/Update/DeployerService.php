@@ -64,17 +64,11 @@ class DeployerService
             ]);
 
             // Unpack first, while the site is still online. This is the longest
-            // step and touches nothing that is in use. If the host stops PHP
-            // halfway, the site keeps running on the version it has.
+            // step, and it only writes to a hidden directory of its own. If the
+            // host stops PHP halfway, the site keeps running on the version it
+            // has and no half release shows up in the list to roll back to.
             $this->ensureDirectoriesExist();
-
-            // Extract ZIP to new release directory
-            $releaseDir = $this->releasesPath . '/' . $version;
-            if (!File::exists($releaseDir)) {
-                File::makeDirectory($releaseDir, 0755, true);
-            }
-
-            $this->extractZip($zipPath, $releaseDir);
+            $unpacked = $this->extractZip($zipPath, $version);
 
             // Create backup before update
             $backupResult = null;
@@ -95,6 +89,9 @@ class DeployerService
 
             // Put site in maintenance mode
             Artisan::call('down', ['--render' => 'errors::503', '--retry' => '60']);
+
+            $releaseDir = $this->releasesPath . '/' . $version;
+            $this->moveIntoPlace($unpacked, $releaseDir);
 
             // Link shared directories
             $this->linkSharedDirectories($releaseDir);
@@ -554,50 +551,63 @@ class DeployerService
     }
 
     /**
-     * Extract ZIP file to release directory
+     * Unpack the ZIP next to the releases, in a directory whose name starts
+     * with a dot so getReleases() does not list it.
+     *
+     * @return string the directory that holds the release itself
      */
-    private function extractZip(string $zipPath, string $destination): void
+    private function extractZip(string $zipPath, string $version): string
     {
         $zip = new \ZipArchive();
-        
+
         if ($zip->open($zipPath) !== true) {
             throw new \Exception("Failed to open ZIP file: {$zipPath}");
         }
 
-        // Extract to a temporary directory first
-        $tempDir = $destination . '_temp';
-        if (File::exists($tempDir)) {
-            File::deleteDirectory($tempDir);
+        // An earlier update that was stopped can have left one behind.
+        foreach (File::glob($this->releasesPath . '/.unpack-*') as $leftover) {
+            File::deleteDirectory($leftover);
         }
-        File::makeDirectory($tempDir, 0755, true);
 
-        $this->extractZipSafely($zip, $tempDir);
+        $directory = $this->releasesPath . '/.unpack-' . str_replace('/', '-', $version);
+        File::makeDirectory($directory, 0755, true);
+
+        $this->extractZipSafely($zip, $directory);
         $zip->close();
 
-        // A retried deploy reuses the release directory, and one deployed by
-        // the old code still has database/ as a symlink into shared/. The copy
-        // below follows directory symlinks, so without this the zip's
-        // database/migrations would land in shared/ and then be orphaned when
-        // linkSharedDirectories() replaces the symlink with a real directory.
-        $legacyDatabaseLink = $destination . '/database';
-        if (is_link($legacyDatabaseLink)) {
-            unlink($legacyDatabaseLink);
-        }
+        // The ZIP can hold one root folder with everything in it.
+        $contents = File::directories($directory);
 
-        // Move contents from temp to final destination
-        // Handle case where ZIP contains a single root folder
-        $contents = File::directories($tempDir);
-        if (count($contents) === 1 && count(File::files($tempDir)) === 0) {
-            // ZIP has a single root folder, move its contents
-            $rootFolder = $contents[0];
-            File::copyDirectory($rootFolder, $destination);
+        return count($contents) === 1 && count(File::files($directory)) === 0 ? $contents[0] : $directory;
+    }
+
+    /**
+     * Put an unpacked release in its own directory.
+     */
+    private function moveIntoPlace(string $unpacked, string $releaseDir): void
+    {
+        if (!File::exists($releaseDir)) {
+            File::ensureDirectoryExists(dirname($releaseDir));
+            if (!@rename($unpacked, $releaseDir)) {
+                throw new \Exception("Failed to move the release to {$releaseDir}");
+            }
         } else {
-            // ZIP contents are at root level
-            File::copyDirectory($tempDir, $destination);
+            // A retried deploy reuses the release directory, and one deployed by
+            // the old code still has database/ as a symlink into shared/. The copy
+            // below follows directory symlinks, so without this the zip's
+            // database/migrations would land in shared/ and then be orphaned when
+            // linkSharedDirectories() replaces the symlink with a real directory.
+            $legacyDatabaseLink = $releaseDir . '/database';
+            if (is_link($legacyDatabaseLink)) {
+                unlink($legacyDatabaseLink);
+            }
+
+            File::copyDirectory($unpacked, $releaseDir);
         }
 
-        // Clean up temp directory
-        File::deleteDirectory($tempDir);
+        foreach (File::glob($this->releasesPath . '/.unpack-*') as $leftover) {
+            File::deleteDirectory($leftover);
+        }
     }
 
     private function extractZipSafely(\ZipArchive $zip, string $destination): void

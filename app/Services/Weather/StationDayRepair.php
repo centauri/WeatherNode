@@ -311,10 +311,12 @@ class StationDayRepair
         // the old way has to give what is stored. That leaves days imported
         // from Weather Underground, or changed by hand, as they are.
         $old = $byServer->isNotEmpty() ? $this->calculator->calculate($byServer, $plan['storage']) : null;
+        $madeAgain = false;
         if (($old === null || ! $this->cameFrom($old, $stored)) && $uncorrected->isNotEmpty()) {
             // Made after the upgrade, by station day, but while the readings of
             // the station file still had the wrong time.
             $old = $this->calculator->calculate($uncorrected, $plan['station']);
+            $madeAgain = true;
         }
         if ($old === null || ! $this->cameFrom($old, $stored)) {
             $plan['days_kept']++;
@@ -333,6 +335,12 @@ class StationDayRepair
         $new = $this->calculator->calculate($byStation, $plan['station']);
         $set = [];
         foreach ($new as $field => $value) {
+            // Someone can have corrected the rain by hand. Other fields can
+            // differ a little because an older version rounded in another way,
+            // but not on a day that this version made.
+            if (($madeAgain || $field === 'rain_total') && ! $this->same($old[$field], $stored[$field])) {
+                continue;
+            }
             if (! $this->same($value, $old[$field]) && ! $this->same($value, $stored[$field])) {
                 $set[$field] = $value;
             }

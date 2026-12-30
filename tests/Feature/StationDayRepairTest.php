@@ -327,6 +327,30 @@ class StationDayRepairTest extends TestCase
         }
     }
 
+    public function test_rain_that_was_corrected_by_hand_is_kept(): void
+    {
+        $this->travelTo('2026-07-10 12:00:00');
+        $this->station('America/Chicago');
+
+        // A day the old version made.
+        $this->live('America/Chicago', '2026-07-01', 3);
+        // Days of a station file, made again after the upgrade.
+        foreach ($this->fileReadings('America/Chicago', '2026-07-05 00:00', 144, 30) as $i => $id) {
+            DB::table('weather_readings')->where('id', $id)->update(['temperature' => 10 + $i / 10, 'rain_daily' => intdiv($i, 48)]);
+        }
+        $this->oldSummaries();
+        $this->artisan('weather:summarize', ['date' => '2026-07-06']);
+        DB::table('daily_summaries')->whereDate('date', '2026-07-02')->update(['rain_total' => 3.3]);
+        DB::table('daily_summaries')->whereDate('date', '2026-07-06')->update(['rain_total' => 7]);
+
+        $this->check();
+        $this->repair()->apply();
+
+        $this->assertSame(3.3, $this->rain('2026-07-02'));
+        $this->assertSame(7.0, $this->rain('2026-07-06'));
+        $this->assertEquals(14.8, DailySummary::whereDate('date', '2026-07-06')->first()->temp_low);
+    }
+
     public function test_days_from_another_source_are_kept(): void
     {
         $this->travelTo('2026-07-10 12:00:00');

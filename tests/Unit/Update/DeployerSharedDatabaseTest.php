@@ -45,7 +45,7 @@ class DeployerSharedDatabaseTest extends TestCase
     }
 
     /**
-     * Build a release directory the way extractZip() leaves it: the zip ships
+     * Build a release directory the way moveIntoPlace() leaves it: the zip ships
      * database/migrations, and never a .sqlite file.
      */
     private function makeRelease(string $version): string
@@ -147,9 +147,9 @@ class DeployerSharedDatabaseTest extends TestCase
      * A retried deploy extracts into a release directory that already exists,
      * and one created by the old deployer still has database/ as a symlink to
      * shared/. File::copyDirectory follows directory symlinks, so without the
-     * guard in extractZip the zip's migrations landed in shared/ and were then
+     * guard in moveIntoPlace the zip's migrations landed in shared/ and were then
      * orphaned when linkSharedDirectories replaced the symlink. This models
-     * the true order: symlink first, then extraction.
+     * the true order: symlink first, then the copy.
      */
     public function test_extracting_over_a_legacy_symlink_keeps_migrations_in_the_release(): void
     {
@@ -166,7 +166,9 @@ class DeployerSharedDatabaseTest extends TestCase
         $zip->close();
 
         $deployer = new DeployerService();
-        (new ReflectionMethod($deployer, 'extractZip'))->invoke($deployer, $zipPath, $releaseDir);
+        $unpacked = (new ReflectionMethod($deployer, 'extractZip'))->invoke($deployer, $zipPath, 'v2026.08.02');
+        $this->assertTrue(is_link($releaseDir . '/database'), 'unpacking leaves the release alone');
+        (new ReflectionMethod($deployer, 'moveIntoPlace'))->invoke($deployer, $unpacked, $releaseDir);
 
         $this->assertFalse(is_link($releaseDir . '/database'), 'the legacy symlink must be gone before the copy');
         $this->assertFileExists($this->migrationPath($releaseDir), 'migrations must land in the release, not shared');
