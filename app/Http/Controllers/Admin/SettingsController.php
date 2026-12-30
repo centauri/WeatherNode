@@ -1924,6 +1924,17 @@ class SettingsController extends Controller
     }
 
     /**
+     * An answer without a known sensor is not a wrong key, so do not send the
+     * owner off to check the credentials (#188).
+     */
+    private static function weatherLinkEmptyMessage(string $noAnswer): string
+    {
+        return app(\App\Services\Weather\WeatherLinkService::class)->getCurrentConditions() === []
+            ? 'WeatherLink answered, but WeatherNode does not recognise the sensors of this station. The log lists their types. Please report them on GitHub.'
+            : $noAnswer;
+    }
+
+    /**
      * Test API connection.
      */
     /** Connected, and the chosen station answers. */
@@ -2151,7 +2162,7 @@ class SettingsController extends Controller
                             $data = $svc->fetch();
                             $result = $data ?
                                 ['success' => true, 'message' => $format === 'DWL_v2api_demo' ? 'WeatherLink v2 Demo Mode returned data.' : 'WeatherLink v2 returned data.'] :
-                                ['success' => false, 'message' => $format === 'DWL_v2api_demo' ? 'No data returned from demo station. Check your API key.' : 'No data returned. Check WeatherLink v2 credentials.'];
+                                ['success' => false, 'message' => $format === 'DWL_v2api_demo' ? 'No data returned from demo station. Check your API key.' : self::weatherLinkEmptyMessage('No data returned. Check WeatherLink v2 credentials.')];
                         } catch (\Throwable $e) {
                             Log::error('WeatherLink adapter error during test', [
                                 'format' => $format,
@@ -2206,7 +2217,7 @@ class SettingsController extends Controller
                         $demoMode = Setting::getValue('weatherlink.demo_mode', false);
                         $result = $data ?
                             ['success' => true, 'message' => $demoMode ? 'WeatherLink v2 Demo Mode connection successful!' : 'WeatherLink v2 connection successful!'] :
-                            ['success' => false, 'message' => $demoMode ? 'No data returned from demo station.' : 'No data returned. Check API Key, Secret, and Station ID.'];
+                            ['success' => false, 'message' => $demoMode ? 'No data returned from demo station.' : self::weatherLinkEmptyMessage('No data returned. Check API Key, Secret, and Station ID.')];
                     } elseif ($testType === 'airlink_local') {
                         $svc = app(\App\Services\Weather\AirLinkLocalService::class);
                         $data = $svc->getCurrentConditions();

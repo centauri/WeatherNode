@@ -3,6 +3,7 @@
 namespace App\Services\Weather\Sources;
 
 use App\Services\Weather\WeatherLinkService;
+use Carbon\Carbon;
 
 class WeatherLinkAdapter implements WeatherSourceAdapter
 {
@@ -42,6 +43,7 @@ class WeatherLinkAdapter implements WeatherSourceAdapter
             'humidity_indoor' => $data['indoor_humidity'] ?? null,
             'indoor_temperature' => $data['indoor_temperature'] ?? null,
             'indoor_humidity' => $data['indoor_humidity'] ?? null,
+            'recorded_at' => isset($data['recorded_at']) ? Carbon::createFromTimestamp($data['recorded_at']) : null,
         ];
 
         return array_filter($reading, static fn ($value) => $value !== null);
