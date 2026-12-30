@@ -870,6 +870,54 @@ class SunMoonService
     }
 
     /**
+     * Moon phases from today on, each on the date it falls on at the station.
+     *
+     * @return list<array{date: string, formatted_date: string, type: string, event: string, emoji: string}>
+     */
+    private function upcomingMoonPhases(int $days): array
+    {
+        $today = now()->setTimezone($this->timezone)->startOfDay();
+        $end = $today->copy()->addDays($days);
+        $phases = [['New Moon', '🌑'], ['First Quarter', '🌓'], ['Full Moon', '🌕'], ['Last Quarter', '🌗']];
+        $events = [];
+        $lastFullMoonMonth = null;
+
+        // Lunations are numbered from 1900. Two early is always before today, and
+        // also gives the full moon before the first one listed.
+        $lunation = floor(($today->year + ($today->month - 1) / 12 - 1900) * 12.3685) - 2;
+
+        for (; ; $lunation++) {
+            foreach ($phases as $quarter => [$name, $emoji]) {
+                $julianDay = $this->truePhase($lunation, $quarter / 4, 29.53058868);
+                $at = \Illuminate\Support\Carbon::createFromTimestamp((int) round(($julianDay - 2440587.5) * 86400), $this->timezone);
+                if ($at >= $end) {
+                    return $events;
+                }
+
+                if ($name === 'Full Moon') {
+                    // The second full moon in one month is a Blue Moon.
+                    if ($at->format('Y-m') === $lastFullMoonMonth) {
+                        [$name, $emoji] = ['Blue Moon', '🔵'];
+                    } elseif ($this->isSupermoon($at)) {
+                        [$name, $emoji] = ['Supermoon', '🌝'];
+                    }
+                    $lastFullMoonMonth = $at->format('Y-m');
+                }
+
+                if ($at >= $today) {
+                    $events[] = [
+                        'date' => $at->format('Y-m-d'),
+                        'formatted_date' => $at->format('j M'),
+                        'type' => 'moon',
+                        'event' => $name,
+                        'emoji' => $emoji,
+                    ];
+                }
+            }
+        }
+    }
+
+    /**
      * Get upcoming astronomical events
      */
     public function getUpcomingEvents(int $days = 90): array
@@ -878,103 +926,7 @@ class SunMoonService
         $today = now();
         $endDate = $today->copy()->addDays($days);
 
-        // Moon phases (including Blue Moon detection)
-        // Use a smarter approach: find the closest day to each phase target
-        // Lunar cycle is ~29.5 days, so check every ~7 days for phase transitions
-        $phaseThreshold = 0.035; // ~1 day tolerance (3.5% of cycle ≈ 1 day)
-        $addedMoonEvents = []; // Track added events to avoid duplicates
-
-        for ($i = 0; $i < $days; $i++) {
-            $date = $today->copy()->addDays($i);
-            $moonData = $this->getMoonData($date);
-            $phase = $moonData['phase'];
-            $dateKey = $date->format('Y-m-d');
-
-            // New Moon (phase near 0 or 1)
-            if (($phase < $phaseThreshold || $phase > (1 - $phaseThreshold)) && !isset($addedMoonEvents[$dateKey.'_new'])) {
-                // Check if this is closer to new moon than adjacent days
-                $prevPhase = $this->getMoonData($date->copy()->subDay())['phase'];
-                $nextPhase = $this->getMoonData($date->copy()->addDay())['phase'];
-                $currentDist = min($phase, 1 - $phase);
-                $prevDist = min($prevPhase, 1 - $prevPhase);
-                $nextDist = min($nextPhase, 1 - $nextPhase);
-
-                if ($currentDist <= $prevDist && $currentDist <= $nextDist) {
-                    $events[] = [
-                        'date' => $dateKey,
-                        'formatted_date' => $date->format('j M'),
-                        'type' => 'moon',
-                        'event' => 'New Moon',
-                        'emoji' => '🌑',
-                    ];
-                    $addedMoonEvents[$dateKey.'_new'] = true;
-                }
-            }
-            // Full Moon (phase near 0.5)
-            elseif (abs($phase - 0.5) < $phaseThreshold && !isset($addedMoonEvents[$dateKey.'_full'])) {
-                $prevPhase = $this->getMoonData($date->copy()->subDay())['phase'];
-                $nextPhase = $this->getMoonData($date->copy()->addDay())['phase'];
-                $currentDist = abs($phase - 0.5);
-                $prevDist = abs($prevPhase - 0.5);
-                $nextDist = abs($nextPhase - 0.5);
-
-                if ($currentDist <= $prevDist && $currentDist <= $nextDist) {
-                    $isSupermoon = $this->isSupermoon($date);
-                    $blueMoon = $this->checkBlueMoon($date, $phase);
-
-                    if ($blueMoon) {
-                        $events[] = $blueMoon;
-                    } else {
-                        $events[] = [
-                            'date' => $dateKey,
-                            'formatted_date' => $date->format('j M'),
-                            'type' => 'moon',
-                            'event' => $isSupermoon ? 'Supermoon' : 'Full Moon',
-                            'emoji' => $isSupermoon ? '🌝' : '🌕',
-                        ];
-                    }
-                    $addedMoonEvents[$dateKey.'_full'] = true;
-                }
-            }
-            // First Quarter (phase near 0.25)
-            elseif (abs($phase - 0.25) < $phaseThreshold && !isset($addedMoonEvents[$dateKey.'_first'])) {
-                $prevPhase = $this->getMoonData($date->copy()->subDay())['phase'];
-                $nextPhase = $this->getMoonData($date->copy()->addDay())['phase'];
-                $currentDist = abs($phase - 0.25);
-                $prevDist = abs($prevPhase - 0.25);
-                $nextDist = abs($nextPhase - 0.25);
-
-                if ($currentDist <= $prevDist && $currentDist <= $nextDist) {
-                    $events[] = [
-                        'date' => $dateKey,
-                        'formatted_date' => $date->format('j M'),
-                        'type' => 'moon',
-                        'event' => 'First Quarter',
-                        'emoji' => '🌓',
-                    ];
-                    $addedMoonEvents[$dateKey.'_first'] = true;
-                }
-            }
-            // Last Quarter (phase near 0.75)
-            elseif (abs($phase - 0.75) < $phaseThreshold && !isset($addedMoonEvents[$dateKey.'_last'])) {
-                $prevPhase = $this->getMoonData($date->copy()->subDay())['phase'];
-                $nextPhase = $this->getMoonData($date->copy()->addDay())['phase'];
-                $currentDist = abs($phase - 0.75);
-                $prevDist = abs($prevPhase - 0.75);
-                $nextDist = abs($nextPhase - 0.75);
-
-                if ($currentDist <= $prevDist && $currentDist <= $nextDist) {
-                    $events[] = [
-                        'date' => $dateKey,
-                        'formatted_date' => $date->format('j M'),
-                        'type' => 'moon',
-                        'event' => 'Last Quarter',
-                        'emoji' => '🌗',
-                    ];
-                    $addedMoonEvents[$dateKey.'_last'] = true;
-                }
-            }
-        }
+        array_push($events, ...$this->upcomingMoonPhases($days));
 
         // Solstices and Equinoxes
         $seasonalEvents = $this->getSeasonalEvents();
@@ -1165,9 +1117,10 @@ class SunMoonService
             '2030-05-16', '2030-06-14', '2030-07-13', '2030-08-12',
         ];
 
-        $dateStr = $date->format('Y-m-d');
+        // A day of slack: the same full moon falls on another date in another timezone.
+        $day = strtotime($date->format('Y-m-d').' UTC');
         foreach ($supermoons as $supermoon) {
-            if (abs(strtotime($dateStr) - strtotime($supermoon)) < 86400) {
+            if (abs($day - strtotime($supermoon.' UTC')) <= 86400) {
                 return true;
             }
         }
@@ -1625,43 +1578,6 @@ class SunMoonService
             ['date' => '2032-11-13', 'event' => 'Transit of Mercury', 'emoji' => '☿️', 'type' => 'transit', 'formatted_date' => '13 Nov', 'visibility' => 'Europe, Africa, Americas'],
             // Venus transits are rare (next in 2117)
         ];
-    }
-
-    /**
-     * Check for Blue Moon (second full moon in a month)
-     */
-    private function checkBlueMoon(\DateTime $date, float $phase): ?array
-    {
-        if (abs($phase - 0.5) >= 0.02) {
-            return null; // Not a full moon
-        }
-
-        // Check if there's another full moon earlier in the same month
-        $monthStart = $date->copy()->startOfMonth();
-        $currentDay = (int)$date->format('j');
-
-        // Only check if we're past day 20 (blue moon can only happen late in month)
-        if ($currentDay < 20) {
-            return null;
-        }
-
-        // Look for a full moon in the first half of the month
-        for ($i = 1; $i <= 15; $i++) {
-            $checkDate = $monthStart->copy()->addDays($i - 1);
-            $moonData = $this->getMoonData($checkDate);
-            if (abs($moonData['phase'] - 0.5) < 0.02) {
-                // Found an earlier full moon this month - this is a Blue Moon!
-                return [
-                    'date' => $date->format('Y-m-d'),
-                    'formatted_date' => $date->format('j M'),
-                    'type' => 'moon',
-                    'event' => 'Blue Moon',
-                    'emoji' => '🔵',
-                ];
-            }
-        }
-
-        return null;
     }
 
     /**

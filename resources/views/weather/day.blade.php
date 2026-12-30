@@ -402,7 +402,7 @@
                 return value;
             };
 
-            const tempUnit = units === 'imperial' ? 'F' : 'C';
+            const tempUnit = units === 'imperial' ? '°F' : '°C';
             const rainUnit = units === 'imperial' ? 'in' : 'mm';
             const windUnit = units === 'scandinavia' ? 'm/s' : (units === 'imperial' || units === 'uk' ? 'mph' : 'km/h');
             const pressureUnit = units === 'imperial' || units === 'uk' ? 'inHg' : 'hPa';

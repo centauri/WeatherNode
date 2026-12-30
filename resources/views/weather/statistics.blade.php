@@ -362,7 +362,7 @@
                                     $dep = $climateData['departures'][$m]['temp'];
                                     // Departure is a delta, so for imperial convert without the +32 offset
                                     $depConverted = $activeUnits === 'imperial' ? round($dep * 9 / 5, 1) : $dep;
-                                    $depSuffix = $activeUnits === 'imperial' ? 'F' : 'C';
+                                    $depSuffix = $activeUnits === 'imperial' ? '°F' : '°C';
                                 @endphp
                                 <td class="text-right py-2 px-2 font-medium {{ $dep > 0 ? 'text-data-amber-500' : ($dep < 0 ? 'text-data-cyan-500' : 'text-ui-muted') }}">
                                     {{ $dep > 0 ? '+' : '' }}{{ number_format($depConverted, 1) }} {{ $depSuffix }}

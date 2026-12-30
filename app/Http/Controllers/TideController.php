@@ -84,16 +84,7 @@ class TideController extends Controller
             $riversEnabled = true;
 
             // Selected stations
-            $stationsRaw = RiverProviderRegistry::getSetting(
-                $providerId, 'stations', \App\Services\River\RiverProviderRegistry::defaultStations($providerId)
-            );
-            $selected = is_string($stationsRaw)
-                ? (json_decode($stationsRaw, true) ?? \App\Services\River\RiverProviderRegistry::defaultStations($providerId))
-                : ($stationsRaw ?? \App\Services\River\RiverProviderRegistry::defaultStations($providerId));
-            $selected = array_values(array_filter((array) $selected, fn ($v) => is_string($v) && !is_numeric($v) && $v !== ''));
-            if (empty($selected)) {
-                $selected = \App\Services\River\RiverProviderRegistry::defaultStations($providerId);
-            }
+            $selected = RiverProviderRegistry::selectedStations($providerId);
 
             // Catalog metadata (if provider has a catalog service)
             $catalogMeta = [];

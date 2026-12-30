@@ -56,19 +56,7 @@ class WaterController extends Controller
 
             if (!$providerData) {
                 try {
-                    $stationsRaw = RiverProviderRegistry::getSetting(
-                        $providerId, 'stations', \App\Services\River\RiverProviderRegistry::defaultStations($providerId)
-                    );
-                    $selected = is_string($stationsRaw)
-                        ? (json_decode($stationsRaw, true) ?? \App\Services\River\RiverProviderRegistry::defaultStations($providerId))
-                        : ($stationsRaw ?? \App\Services\River\RiverProviderRegistry::defaultStations($providerId));
-                    $selected = array_values(array_filter(
-                        (array) $selected,
-                        fn ($v) => is_string($v) && !is_numeric($v) && $v !== ''
-                    ));
-                    if (empty($selected)) {
-                        $selected = \App\Services\River\RiverProviderRegistry::defaultStations($providerId);
-                    }
+                    $selected = RiverProviderRegistry::selectedStations($providerId);
 
                     $catalogMeta = [];
                     if (isset($providerMeta['catalog_service'])) {

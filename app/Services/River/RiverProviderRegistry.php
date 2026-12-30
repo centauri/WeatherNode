@@ -101,6 +101,30 @@ class RiverProviderRegistry
         return $provider['default_stations'] ?? [];
     }
 
+    /**
+     * The stations the admin picked. The defaults only step in when there is
+     * nothing at all to show, so someone who only added their own station does
+     * not get the defaults next to it.
+     *
+     * @return list<string>
+     */
+    public static function selectedStations(string $providerId): array
+    {
+        $raw = self::getSetting($providerId, 'stations');
+        $selected = array_values(array_filter(
+            (array) (is_string($raw) ? json_decode($raw, true) : $raw),
+            fn ($v) => is_string($v) && ! is_numeric($v) && $v !== ''
+        ));
+        if ($selected !== []) {
+            return $selected;
+        }
+
+        $custom = self::getSetting($providerId, 'custom_stations', '[]');
+        $custom = is_string($custom) ? (json_decode($custom, true) ?? []) : [];
+
+        return array_filter(array_column($custom, 'code')) === [] ? self::defaultStations($providerId) : [];
+    }
+
     /** Return only fully implemented (deployable) providers. */
     public static function active(): array
     {
