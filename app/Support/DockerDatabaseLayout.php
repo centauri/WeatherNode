@@ -50,6 +50,9 @@ class DockerDatabaseLayout
     {
         // Docker writes /.dockerenv, Podman writes /run/.containerenv. Checked
         // rather than read from env so a cached config cannot mask it.
-        return file_exists('/.dockerenv') || file_exists('/run/.containerenv');
+        // Silenced, because shared hosting often limits PHP to its own folders
+        // (open_basedir), and then even looking gives a warning. Laravel turns
+        // that into an error, on every page of the admin area.
+        return @file_exists('/.dockerenv') || @file_exists('/run/.containerenv');
     }
 }

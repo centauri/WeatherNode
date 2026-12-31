@@ -11,7 +11,7 @@ Use this when your hosting provider does not allow Node.js/npm.
 
 ## What you need
 
-- Hosting account with PHP 8.2+, Composer, and a database (SQLite or MySQL).
+- Hosting account with PHP 8.4.1+, Composer, and a database (SQLite or MySQL).
 - Cron access.
 - `curl` and `unzip` on the server (for fetching prebuilt assets from releases).
 

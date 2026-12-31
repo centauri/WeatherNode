@@ -142,7 +142,7 @@ Detailed admin operations live in [ADMIN_GUIDE.md](ADMIN_GUIDE.md).
 
 ## Requirements
 
-- PHP 8.2 or newer.
+- PHP 8.4.1 or newer.
 - SQLite or MySQL.
 - Composer.
 - Node.js and npm for building frontend assets.

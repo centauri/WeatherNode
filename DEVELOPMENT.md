@@ -6,7 +6,7 @@ If you are deploying a server, use DEPLOYMENT.md instead.
 
 ## Requirements
 
-- PHP 8.2 or newer
+- PHP 8.4.1 or newer
 - Composer
 - Node.js and npm
 - SQLite or MySQL

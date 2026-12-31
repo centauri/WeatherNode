@@ -104,7 +104,7 @@ cp -R /tmp/weathernode-release/public/build public/build
 
 ## Requirements
 
-- PHP 8.2 or newer, with extensions: `pdo`, `pdo_sqlite` (or `pdo_mysql`), `mbstring`, `xml`, `curl`, `zip`, `gd`, `fileinfo`.
+- PHP 8.4.1 or newer, with extensions: `pdo`, `pdo_sqlite` (or `pdo_mysql`), `mbstring`, `xml`, `curl`, `zip`, `gd`, `fileinfo`.
 - Composer (PHP dependency manager).
 - A database, SQLite or MySQL.
 - A web server (Apache/Nginx) configured to point to the public directory.
@@ -428,7 +428,7 @@ server {
     error_page 404 /index.php;
 
     location ~ \.php$ {
-        fastcgi_pass unix:/var/run/php/php8.2-fpm.sock;
+        fastcgi_pass unix:/var/run/php/php8.4-fpm.sock;
         fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
         include fastcgi_params;
     }

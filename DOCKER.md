@@ -13,7 +13,7 @@ This document describes running WeatherNode in Docker and how to use it.
 
 | Requirement | Docker approach |
 |-------------|-----------------|
-| PHP 8.2+ with extensions | Use official `php:8.2-fpm` and install `pdo`, `pdo_sqlite`, `pdo_mysql`, `mbstring`, `xml`, `curl`, `zip`, `gd`, `fileinfo` (see DEPLOYMENT.md). |
+| PHP 8.4.1+ with extensions | Use official `php:8.4-fpm` and install `pdo`, `pdo_sqlite`, `pdo_mysql`, `mbstring`, `xml`, `curl`, `zip`, `gd`, `fileinfo` (see DEPLOYMENT.md). |
 | Composer | Run `composer install --no-dev` in the image build. |
 | Node/npm (frontend build) | Multi-stage build: run `npm ci && npm run build` in a Node stage and copy `public/build` into the PHP image. No Node in the final image. |
 | SQLite or MySQL | SQLite: named volume at `/var/lib/weathernode`, outside the app directory. MySQL: use a `mysql` service in `docker-compose` and set `DB_*` in `.env`. |
@@ -87,7 +87,7 @@ make docker-rebuild
 
 ## What’s included
 
-- **Dockerfile**: Multi-stage build (Node for `npm run build`, then PHP 8.2-FPM + Nginx). Final image runs Nginx and PHP-FPM via supervisord.
+- **Dockerfile**: Multi-stage build (Node for `npm run build`, then PHP 8.4-FPM + Nginx). Final image runs Nginx and PHP-FPM via supervisord.
 - **docker-compose.yml**: `app` (web), `scheduler` (runs `schedule:run` every minute), compose-managed environment values (no `.env` copy required), and volumes for `storage/`, `bootstrap/cache`, and the SQLite database at `/var/lib/weathernode`.
 - **docker/entrypoint.sh**: startup bootstrap for migrations and one-time first-run initialization.
 - **.dockerignore**: Keeps build context small (excludes `.git`, `node_modules`, `vendor`, `storage/logs`, etc.).
