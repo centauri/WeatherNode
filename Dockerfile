@@ -121,7 +121,7 @@ RUN echo 'server { \
     charset utf-8; \
     location / { try_files $uri $uri/ /index.php?$query_string; } \
     location = /favicon.ico { access_log off; log_not_found off; } \
-    location = /robots.txt { access_log off; log_not_found off; } \
+    location = /robots.txt { try_files $uri /index.php?$query_string; access_log off; log_not_found off; } \
     location ~ \.php$ { \
         fastcgi_pass 127.0.0.1:9000; \
         fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name; \

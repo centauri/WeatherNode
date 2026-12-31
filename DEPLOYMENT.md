@@ -423,7 +423,7 @@ server {
     }
 
     location = /favicon.ico { access_log off; log_not_found off; }
-    location = /robots.txt  { access_log off; log_not_found off; }
+    location = /robots.txt  { try_files $uri /index.php?$query_string; access_log off; log_not_found off; }
 
     error_page 404 /index.php;
 
