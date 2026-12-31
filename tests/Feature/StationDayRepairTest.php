@@ -351,6 +351,25 @@ class StationDayRepairTest extends TestCase
         $this->assertEquals(14.8, DailySummary::whereDate('date', '2026-07-06')->first()->temp_low);
     }
 
+    public function test_a_day_without_readings_stays_when_its_rain_was_corrected_by_hand(): void
+    {
+        $this->travelTo('2026-07-10 12:00:00');
+        $this->station('America/Chicago');
+        $this->live('America/Chicago', '2026-07-01', 3);
+        // Two readings of a station file that turn out to be from the next day.
+        $this->fileReadings('America/Chicago', '2026-07-07 03:00', 2, 30);
+        $this->oldSummaries();
+        $this->artisan('weather:summarize', ['date' => '2026-07-06']);
+        DB::table('daily_summaries')->whereDate('date', '2026-07-04')->update(['rain_total' => 7]);
+        DB::table('daily_summaries')->whereDate('date', '2026-07-06')->update(['rain_total' => 8]);
+
+        $this->assertSame(2, $this->check()['days_kept']);
+        $this->repair()->apply();
+
+        $this->assertSame(7.0, $this->rain('2026-07-04'));
+        $this->assertSame(8.0, $this->rain('2026-07-06'));
+    }
+
     public function test_days_from_another_source_are_kept(): void
     {
         $this->travelTo('2026-07-10 12:00:00');

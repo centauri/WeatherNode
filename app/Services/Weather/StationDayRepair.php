@@ -327,6 +327,12 @@ class StationDayRepair
         // Readings of a few hours on either side of midnight can all belong to
         // the day next to this one.
         if ($byStation->isEmpty()) {
+            if (! $this->same($old['rain_total'], $stored['rain_total'])) {
+                // Corrected by hand, so not ours to remove.
+                $plan['days_kept']++;
+
+                return;
+            }
             $plan['changes'][$date] = ['remove' => true, 'old' => $stored];
 
             return;
