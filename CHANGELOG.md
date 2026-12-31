@@ -23,6 +23,7 @@ All notable changes to this project will be documented in this file.
 - Fix the one-click update leaving the site in maintenance mode when the host stops it halfway because of a short PHP time limit. The update is now unpacked before the site goes into maintenance mode, and asks for more time where the host allows it. This works from the next update on, because an update is done by the version you already have. If it happens now, run `php artisan up` or delete `storage/framework/down`
 - The installation guides now say that PHP 8.4.1 or newer is needed. They said 8.2, but every release so far needs PHP 8.4, and since 2026.12.0 that is 8.4.1. The site does not start on an older version
 - Fix the app on your phone's home screen being called "WeatherNode" instead of the name of your station, thanks to @rikwijnen. If you update by uploading files, delete the old `public/manifest.json` on your server, or the old name stays (#182, #189)
+- Fix `/robots.txt` giving a 404 in Docker, so search engines did not follow its rules. If you copied the nginx example from the deployment guide, your site has the same problem. Change the `/robots.txt` line to the one that is now in [DEPLOYMENT.md](DEPLOYMENT.md)
 - If you install by hand, run `php artisan migrate` after updating. Docker and the built-in updater run migrations for you
 
 ## [2026.12.0] - 2026-12-04

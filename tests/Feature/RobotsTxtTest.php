@@ -44,6 +44,23 @@ class RobotsTxtTest extends TestCase
         }
     }
 
+    /**
+     * An exact nginx location for robots.txt wins over "location /". Without its
+     * own try_files nginx looks for a file, finds none and answers 404.
+     */
+    public function test_the_nginx_configs_pass_it_on_to_the_app(): void
+    {
+        foreach (['Dockerfile', 'DEPLOYMENT.md'] as $file) {
+            preg_match_all('/location = \/robots\.txt\s*\{[^}]*\}/', (string) file_get_contents(base_path($file)), $blocks);
+
+            $this->assertNotEmpty($blocks[0], "no robots.txt location in {$file}");
+
+            foreach ($blocks[0] as $block) {
+                $this->assertStringContainsString('try_files $uri /index.php?$query_string;', $block, $file);
+            }
+        }
+    }
+
     public function test_it_explains_itself_so_it_can_be_edited(): void
     {
         $body = $this->get('/robots.txt')->getContent();
