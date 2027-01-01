@@ -195,17 +195,22 @@ class SpaceStationPassesTest extends TestCase
 
     public function test_old_passes_and_positions_disappear_when_the_orbit_data_gets_too_old(): void
     {
-        $this->fakeCelesTrak();
+        Http::fake([
+            'celestrak.org/*CATNR=25544*' => Http::response([self::ISS]),
+            'celestrak.org/*CATNR=48274*' => Http::response([['EPOCH' => self::ISS['EPOCH']] + self::TIANGONG]),
+            '*' => Http::response([], 500),
+        ]);
         $poll = fn () => $this->artisan('weather:poll-external', ['--source' => 'iss', '--force' => true])->assertSuccessful();
 
-        Carbon::setTestNow(Carbon::createFromTimestamp(self::START + 8 * 86400, 'UTC'));
+        // Half an hour before the limit of ten days there are still passes.
+        $limit = (int) SatelliteOrbit::fromElements(self::ISS)->epoch + 10 * 86400;
+        Carbon::setTestNow(Carbon::createFromTimestamp($limit - 1800, 'UTC'));
         $poll();
-        $this->assertNotNull($this->getJson('/api/weather/astronomy')->json('iss.next_pass'));
-        $this->assertNotNull($this->getJson('/api/weather/astronomy')->json('tiangong.next_pass'));
+        $page = $this->getJson('/api/weather/astronomy')->assertOk();
+        $this->assertNotNull($page->json('iss.next_pass'));
+        $this->assertNotNull($page->json('tiangong.next_pass'));
 
-        // Two hours later the elements pass their limit, before the stored page data does.
-        $this->travelSeconds(2 * 86400 - 3600);
-        $poll();
+        // The stored page data is good for four hours, but the orbit no longer is.
         $this->travelSeconds(2 * 3600);
         $poll();
 
