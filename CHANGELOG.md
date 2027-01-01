@@ -7,6 +7,11 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 - Fix the release ZIP holding a log file, compiled pages and a diagnostics report from the test run on GitHub. If you unpacked the ZIP over your site by hand, that log replaced your own `storage/logs/laravel.log`
+- Fix pages with a language in the address. `/en-us/aviation` gave a 404, `/en-us/pollen` and `/en-us/noise` opened the Air Quality tab, and a day in the history or an airport could not be opened. The menu now also highlights the current page there
+- Fix Sky Events on the dashboard showing texts such as "New Moon hint" instead of the explanation
+- Fix the direction of the sun on the astronomy page. It was off by 180 degrees whenever the sun was in the south, so around noon it could show north
+- Fix a Dutch sentence under the ISS passes in every language. It is now translated
+- Fix JavaScript errors on the dashboard from the pressure chart
 
 ## [2026.12.1] - 2026-12-31
 

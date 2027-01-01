@@ -304,8 +304,8 @@ class ISSService
 
         $stationName = $noradId === self::TIANGONG_NORAD_ID ? 'Tiangong' : 'ISS';
         $note = $noradId === self::ISS_NORAD_ID 
-            ? 'Geschatte tijden. Controleer spotthestation.nasa.gov voor exacte tijden.'
-            : 'Geschatte tijden.';
+            ? 'Estimated times. Check spotthestation.nasa.gov for exact times.'
+            : 'Estimated times.';
 
         return [
             'success' => true,
@@ -445,7 +445,7 @@ class ISSService
                 'tiangong' => count($tiangongPeople),
             ],
             'source' => 'open-notify',
-            'note' => 'Data van Open Notify (kan verouderd zijn)',
+            'note' => 'Data from Open Notify (may be outdated)',
         ];
     }
 

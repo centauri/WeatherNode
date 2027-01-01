@@ -63,6 +63,11 @@ class LocaleUnitsMiddleware
 
         // Read locale from route path parameter (highest priority)
         $lang = $this->resolveLocale($request->route('locale'), $locales, $defaults);
+
+        // Controllers get route parameters by position, so a locale left in place
+        // would end up in $icao, $date or $map on the prefixed routes.
+        $request->route()?->forgetParameter('locale');
+
         if ($lang) {
             cookie()->queue($cookieLang, $lang, $cookieMinutes);
         } elseif ($request->is('api/*')) {

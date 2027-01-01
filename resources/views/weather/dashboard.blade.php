@@ -964,9 +964,6 @@
             'Seven-planet parade',
             'Six-planet alignment (morning)',
             'Six-planet alignment (evening)',
-            'Seven-planet parade hint',
-            'Six-planet alignment morning hint',
-            'Six-planet alignment evening hint',
             'Venus-Neptune conjunction',
             'Transit of Mercury',
             'Transit',
@@ -1038,7 +1035,11 @@
                     'All good',
                 ];
 
-        $dashboardI18nKeys = array_merge($dashboardI18nKeys, \App\Support\BatteryStatus::translatable());
+        $dashboardI18nKeys = array_merge(
+            $dashboardI18nKeys,
+            \App\Support\BatteryStatus::translatable(),
+            \App\Services\Astronomy\SunMoonService::eventHintKeys(),
+        );
         $dashboardI18n = [];
         foreach ($dashboardI18nKeys as $dashboardI18nKey) {
             $dashboardI18n[$dashboardI18nKey] = __($dashboardI18nKey);
@@ -2384,15 +2385,6 @@
                                             stroke-linecap="round"
                                             stroke-linejoin="round">
                                         </path>
-                                        <template x-for="(bar, idx) in pressureChartData.bars" :key="idx">
-                                            <circle
-                                                :cx="((idx + 0.5) / pressureChartData.bars.length) * 100"
-                                                :cy="100 - bar"
-                                                r="0.8"
-                                                fill="rgba(147, 197, 253, 0.8)"
-                                                class="transition-all duration-300">
-                                            </circle>
-                                        </template>
                                     </svg>
 
                                     <!-- Bar Chart -->
