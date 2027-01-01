@@ -10,7 +10,6 @@ use App\Models\Setting;
 
 class ISSService
 {
-    private const ISS_LOCATION_URL = 'http://api.open-notify.org/iss-now.json';
     private const ASTRO_URL = 'http://api.open-notify.org/astros.json'; // Fallback
     private const ASTRO_URL_CORQUAID = 'https://corquaid.github.io/international-space-station-APIs/JSON/people-in-space.json';
     private const N2YO_BASE_URL = 'https://api.n2yo.com/rest/v1/satellite';
@@ -62,7 +61,6 @@ class ISSService
 
         return Cache::remember($cacheKey, 30, function () use ($noradId) {
             try {
-                // Try N2YO API first if configured
                 $n2yoApiKey = Setting::getValue('iss.n2yo_api_key', '');
                 if ($n2yoApiKey) {
                     // Use N2YO for more accurate position (works for both ISS and Tiangong)
@@ -83,29 +81,6 @@ class ISSService
                                 'timestamp' => $pos['timestamp'] ?? time(),
                                 'formatted_time' => date('H:i:s', $pos['timestamp'] ?? time()),
                                 'source' => 'n2yo',
-                            ];
-                        }
-                    }
-                }
-
-                // Fallback to Open Notify for ISS only
-                if ($noradId === self::ISS_NORAD_ID) {
-                    $response = Http::timeout(10)->get(self::ISS_LOCATION_URL);
-
-                    if ($response->successful()) {
-                        $data = $response->json();
-
-                        if (($data['message'] ?? '') === 'success') {
-                            $position = $data['iss_position'] ?? [];
-
-                            return [
-                                'success' => true,
-                                'latitude' => (float) ($position['latitude'] ?? 0),
-                                'longitude' => (float) ($position['longitude'] ?? 0),
-                                'altitude' => 408, // Default ISS altitude
-                                'timestamp' => $data['timestamp'] ?? time(),
-                                'formatted_time' => date('H:i:s', $data['timestamp'] ?? time()),
-                                'source' => 'open-notify',
                             ];
                         }
                     }
@@ -146,13 +121,14 @@ class ISSService
     private function getStationPasses(int $noradId, string $cacheKey): array
     {
         return Cache::remember($cacheKey, 3600, function () use ($noradId) {
-            // N2YO only knows visible passes, and there can be none for weeks.
-            $passes = $this->fetchPassesFromN2YO($noradId);
-            if (!empty($passes['passes'])) {
+            $passes = $this->calculatePasses($noradId);
+            if ($passes['passes'] !== []) {
                 return $passes;
             }
 
-            return $this->calculatePasses($noradId);
+            // N2YO is second choice: its start is when the station rises, which
+            // can be minutes before you can see it.
+            return $this->fetchPassesFromN2YO($noradId) ?: $passes;
         });
     }
 

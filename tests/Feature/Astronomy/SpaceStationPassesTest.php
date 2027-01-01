@@ -159,18 +159,25 @@ class SpaceStationPassesTest extends TestCase
         $this->assertSame(2, $asked());
     }
 
-    public function test_n2yo_without_visible_passes_falls_back_to_the_calculation(): void
+    public function test_n2yo_is_used_when_there_is_no_orbit_data(): void
     {
         Setting::setValue('iss.n2yo_api_key', 'test', 'string', 'iss');
+        $n2yo = Http::response(['passes' => [['startUTC' => self::START + 3600, 'duration' => 275, 'maxEl' => 85.8, 'mag' => -3.1]]]);
+        $down = true;
         Http::fake([
-            'api.n2yo.com/*' => Http::response(['info' => ['passescount' => 0], 'passes' => []]),
-            'celestrak.org/*' => Http::response([self::ISS]),
+            'api.n2yo.com/*' => $n2yo,
+            'celestrak.org/*' => function () use (&$down) {
+                return $down ? Http::response('down', 503) : Http::response([self::ISS]);
+            },
         ]);
 
         $passes = app(ISSService::class)->getUpcomingPasses();
+        $this->assertSame('n2yo', $passes['source']);
+        $this->assertSame('31 Dec 20:00', $passes['passes'][0]['rise_time_formatted']);
 
-        $this->assertSame('calculated', $passes['source']);
-        $this->assertNotEmpty($passes['passes']);
+        $down = false;
+        $this->travelSeconds(2 * 3600 + 1);
+        $this->assertSame('calculated', app(ISSService::class)->getUpcomingPasses()['source']);
     }
 
     public function test_broken_orbit_data_is_ignored(): void
