@@ -403,8 +403,8 @@
                                 <div class="flex justify-between items-center">
                                     <div>
                                         <div class="font-semibold">{{ __('Next pass') }}</div>
-                                        <div class="text-sm text-ui-muted" x-show="currentStation === 'iss'" x-text="iss?.next_pass?.visible ? '✓ {{ __('Visible') }}' : '{{ __('Possibly not visible') }}'"></div>
-                                        <div class="text-sm text-ui-muted" x-show="currentStation === 'tiangong'" x-text="tiangong?.next_pass?.visible ? '✓ {{ __('Visible') }}' : '{{ __('Possibly not visible') }}'"></div>
+                                        <div class="text-sm text-ui-muted" x-show="currentStation === 'iss'" x-text="!iss?.next_pass ? @js(__('Not available')) : (iss.next_pass.visible ? '✓ ' + @js(__('Visible')) : @js(__('Possibly not visible')))"></div>
+                                        <div class="text-sm text-ui-muted" x-show="currentStation === 'tiangong'" x-text="!tiangong?.next_pass ? @js(__('Not available')) : (tiangong.next_pass.visible ? '✓ ' + @js(__('Visible')) : @js(__('Possibly not visible')))"></div>
                                     </div>
                                     <div class="text-right">
                                         <div class="text-xl font-bold" x-show="currentStation === 'iss'" x-text="iss?.next_pass?.rise_time_formatted ?? '--'"></div>
@@ -432,8 +432,8 @@
                                 </div>
                             </div>
 
-                            <p class="text-xs text-ui-subtle" x-cloak x-show="currentStation === 'iss' && iss?.pass_source === 'calculated'">{{ __('Estimated times. Check spotthestation.nasa.gov for exact times.') }}</p>
-                            <p class="text-xs text-ui-subtle" x-cloak x-show="currentStation === 'tiangong' && tiangong?.pass_source === 'calculated'">{{ __('Estimated times.') }}</p>
+                            <p class="text-xs text-ui-subtle" x-cloak x-show="currentStation === 'iss' && iss?.next_pass && iss.pass_source === 'calculated'">{{ __('Estimated times. Check spotthestation.nasa.gov for exact times.') }}</p>
+                            <p class="text-xs text-ui-subtle" x-cloak x-show="currentStation === 'tiangong' && tiangong?.next_pass && tiangong.pass_source === 'calculated'">{{ __('Estimated times.') }}</p>
                         </div>
 
                         <div class="mt-4 pt-4 border-t border-ui-line/10 grid grid-cols-2 gap-4 text-sm">
@@ -960,7 +960,9 @@ function astronomyPage() {
                         sun: data.sun?.sunrise,
                         moon: data.moon?.phase,
                         aurora: data.aurora?.kp,
-                        iss: data.iss?.next_pass?.rise_time
+                        iss: data.iss?.next_pass?.rise_time,
+                        issPosition: data.iss?.location?.timestamp,
+                        tiangongPosition: data.tiangong?.location?.timestamp
                     });
 
                     if (dataHash !== this.previousDataHash) {

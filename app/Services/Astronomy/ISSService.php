@@ -2,6 +2,7 @@
 
 namespace App\Services\Astronomy;
 
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -10,10 +11,15 @@ use App\Models\Setting;
 class ISSService
 {
     private const ISS_LOCATION_URL = 'http://api.open-notify.org/iss-now.json';
-    private const ISS_PASS_URL = 'http://api.open-notify.org/iss-pass.json';
     private const ASTRO_URL = 'http://api.open-notify.org/astros.json'; // Fallback
     private const ASTRO_URL_CORQUAID = 'https://corquaid.github.io/international-space-station-APIs/JSON/people-in-space.json';
     private const N2YO_BASE_URL = 'https://api.n2yo.com/rest/v1/satellite';
+    private const ELEMENTS_URL = 'https://celestrak.org/NORAD/elements/gp.php';
+
+    /** Orbits change by drag and by engine burns. Older elements give wrong times. */
+    private const ELEMENTS_MAX_AGE_DAYS = 10;
+
+    private const PASS_DAYS = 5;
     
     // NORAD IDs
     private const ISS_NORAD_ID = 25544;
@@ -49,6 +55,11 @@ class ISSService
      */
     private function getStationLocation(int $noradId, string $cacheKey): array
     {
+        $this->refreshElements($noradId);
+        if ($position = $this->calculatedPosition($noradId)) {
+            return $position;
+        }
+
         return Cache::remember($cacheKey, 30, function () use ($noradId) {
             try {
                 // Try N2YO API first if configured
@@ -114,7 +125,6 @@ class ISSService
 
     /**
      * Get upcoming ISS passes for the configured location
-     * Note: Open Notify ISS pass API is often unavailable, so we use alternative calculation
      */
     public function getUpcomingPasses(): array
     {
@@ -130,30 +140,19 @@ class ISSService
     }
 
     /**
-     * Get station passes by NORAD ID
+     * Get station passes by NORAD ID. Without usable orbit data there are none:
+     * no times are better than made-up ones.
      */
     private function getStationPasses(int $noradId, string $cacheKey): array
     {
         return Cache::remember($cacheKey, 3600, function () use ($noradId) {
-            // Try N2YO API first if configured
-            $n2yoApiKey = Setting::getValue('iss.n2yo_api_key', '');
-            if ($n2yoApiKey) {
-                $passes = $this->fetchPassesFromN2YO($noradId);
-                if (!empty($passes)) {
-                    return $passes;
-                }
+            // N2YO only knows visible passes, and there can be none for weeks.
+            $passes = $this->fetchPassesFromN2YO($noradId);
+            if (!empty($passes['passes'])) {
+                return $passes;
             }
 
-            // Try Open Notify API for ISS only
-            if ($noradId === self::ISS_NORAD_ID) {
-                $passes = $this->fetchPassesFromOpenNotify();
-                if (!empty($passes)) {
-                    return $passes;
-                }
-            }
-
-            // Fallback: Calculate approximate passes
-            return $this->calculateApproximatePasses($noradId);
+            return $this->calculatePasses($noradId);
         });
     }
 
@@ -189,10 +188,7 @@ class ISSService
             $passes = [];
             foreach ($data['passes'] as $pass) {
                 $passes[] = [
-                    'rise_time' => $pass['startUTC'] ?? 0,
-                    'rise_time_formatted' => date('d M H:i', $pass['startUTC'] ?? 0),
-                    'duration_seconds' => $pass['duration'] ?? 0,
-                    'duration_formatted' => gmdate('i:s', $pass['duration'] ?? 0),
+                    ...$this->passTimes((int) ($pass['startUTC'] ?? 0), (int) ($pass['duration'] ?? 0)),
                     'visible' => true, // N2YO only returns visible passes
                     'max_elevation' => $pass['maxEl'] ?? 0,
                     'magnitude' => $pass['mag'] ?? null,
@@ -216,115 +212,104 @@ class ISSService
     }
 
     /**
-     * Fetch passes from Open Notify API
+     * Calculate the passes from the orbit
      */
-    private function fetchPassesFromOpenNotify(): array
+    private function calculatePasses(int $noradId): array
     {
-        try {
-            $response = Http::timeout(10)->get(self::ISS_PASS_URL, [
-                'lat' => $this->latitude,
-                'lon' => $this->longitude,
-                'n' => 5,
-            ]);
-
-            if (!$response->successful()) {
-                return [];
-            }
-
-            $data = $response->json();
-
-            if (($data['message'] ?? '') !== 'success') {
-                return [];
-            }
-
-            $passes = [];
-            foreach (($data['response'] ?? []) as $pass) {
-                $risetime = $pass['risetime'] ?? 0;
-                $duration = $pass['duration'] ?? 0;
-                
-                $passes[] = [
-                    'rise_time' => $risetime,
-                    'rise_time_formatted' => date('d M H:i', $risetime),
-                    'duration_seconds' => $duration,
-                    'duration_formatted' => gmdate('i:s', $duration),
-                    'visible' => $this->isLikelyVisible($risetime),
-                ];
-            }
-
-            return [
-                'success' => true,
-                'passes' => $passes,
-                'source' => 'open-notify',
-            ];
-
-        } catch (\Exception $e) {
-            Log::warning('Open Notify ISS pass API unavailable', [
-                'error' => $e->getMessage(),
-            ]);
-            return [];
-        }
-    }
-
-    /**
-     * Calculate approximate station passes
-     * Both ISS and Tiangong orbit ~16 times per day at ~90 minute intervals
-     */
-    private function calculateApproximatePasses(int $noradId = self::ISS_NORAD_ID): array
-    {
-        $passes = [];
-        $now = time();
-        $orbitPeriod = 92 * 60; // ~92 minutes per orbit
-        
-        // Generate approximate future passes
-        // Visibility depends on many factors, this is a rough estimate
-        for ($i = 0; $i < 5; $i++) {
-            // Random offset within next few days (passes are irregular)
-            $nextPass = $now + ($orbitPeriod * ($i + rand(1, 4)));
-            
-            // Skip daytime passes (not visible)
-            $hour = (int) date('G', $nextPass);
-            if ($hour >= 10 && $hour <= 17) {
-                $nextPass += 6 * 3600; // Skip to evening
-            }
-            
-            $duration = rand(240, 420); // 4-7 minutes typical
-            
-            $passes[] = [
-                'rise_time' => $nextPass,
-                'rise_time_formatted' => date('d M H:i', $nextPass),
-                'duration_seconds' => $duration,
-                'duration_formatted' => gmdate('i:s', $duration),
-                'visible' => $this->isLikelyVisible($nextPass),
-                'approximate' => true,
-            ];
-        }
-
-        // Sort by time
-        usort($passes, fn($a, $b) => $a['rise_time'] - $b['rise_time']);
-
-        $stationName = $noradId === self::TIANGONG_NORAD_ID ? 'Tiangong' : 'ISS';
-        $note = $noradId === self::ISS_NORAD_ID 
-            ? 'Estimated times. Check spotthestation.nasa.gov for exact times.'
-            : 'Estimated times.';
+        $this->refreshElements($noradId);
+        $now = now()->getTimestamp();
+        $passes = $this->orbit($noradId)?->passes($this->latitude, $this->longitude, $now, $now + self::PASS_DAYS * 86400) ?? [];
 
         return [
-            'success' => true,
-            'passes' => $passes,
+            'success' => $passes !== [],
+            'passes' => array_map(fn (array $pass): array => [
+                ...$this->passTimes($pass['start'], $pass['duration']),
+                'visible' => $pass['visible'],
+                'max_elevation' => $pass['max_elevation'],
+            ], $passes),
             'source' => 'calculated',
-            'note' => $note,
+            'note' => $noradId === self::ISS_NORAD_ID
+                ? 'Estimated times. Check spotthestation.nasa.gov for exact times.'
+                : 'Estimated times.',
+        ];
+    }
+
+    /** @return array{rise_time: int, rise_time_formatted: string, duration_seconds: int, duration_formatted: string} */
+    private function passTimes(int $start, int $duration): array
+    {
+        return [
+            'rise_time' => $start,
+            'rise_time_formatted' => Carbon::createFromTimestamp($start, Setting::timezone())->format('d M H:i'),
+            'duration_seconds' => $duration,
+            'duration_formatted' => gmdate('i:s', $duration),
         ];
     }
 
     /**
-     * Check if ISS is likely visible (dark sky, not too late)
+     * Where the ISS is right now. Does not wait for another site, so a page can ask for it.
      */
-    private function isLikelyVisible(int $timestamp): bool
+    public function currentIssPosition(): ?array
     {
-        $hour = (int) date('G', $timestamp);
-        
-        // Best visibility: dusk (18-22) or dawn (4-7)
-        // ISS is visible when sun is below horizon but ISS is still lit
-        return ($hour >= 18 && $hour <= 23) || ($hour >= 4 && $hour <= 7);
+        return $this->calculatedPosition(self::ISS_NORAD_ID);
+    }
+
+    /**
+     * Where Tiangong is right now. Does not wait for another site, so a page can ask for it.
+     */
+    public function currentTiangongPosition(): ?array
+    {
+        return $this->calculatedPosition(self::TIANGONG_NORAD_ID);
+    }
+
+    private function calculatedPosition(int $noradId): ?array
+    {
+        $now = now();
+        $position = $this->orbit($noradId)?->positionAt($now->getTimestamp());
+
+        return $position === null ? null : [
+            'success' => true,
+            'latitude' => round($position['latitude'], 4),
+            'longitude' => round($position['longitude'], 4),
+            'altitude' => round($position['altitude'], 1),
+            'timestamp' => $now->getTimestamp(),
+            'formatted_time' => $now->copy()->setTimezone(Setting::timezone())->format('H:i:s'),
+            'source' => 'calculated',
+        ];
+    }
+
+    private function orbit(int $noradId): ?SatelliteOrbit
+    {
+        $orbit = SatelliteOrbit::fromElements(Cache::get("satellite_elements_{$noradId}", []));
+
+        return $orbit !== null && abs(now()->getTimestamp() - $orbit->epoch) < self::ELEMENTS_MAX_AGE_DAYS * 86400
+            ? $orbit
+            : null;
+    }
+
+    /**
+     * Get new orbital elements from CelesTrak, at most twice a day. It is free
+     * and needs no key, but blocks sites that ask too often.
+     */
+    private function refreshElements(int $noradId): void
+    {
+        $waitKey = "satellite_elements_wait_{$noradId}";
+        if (! Cache::add($waitKey, true, now()->addHours(2))) {
+            return;
+        }
+
+        try {
+            $response = Http::timeout(10)->get(self::ELEMENTS_URL, ['CATNR' => $noradId, 'FORMAT' => 'JSON']);
+            $elements = $response->successful() ? $response->json('0') : null;
+
+            if (is_array($elements) && SatelliteOrbit::fromElements($elements) !== null) {
+                Cache::put("satellite_elements_{$noradId}", $elements, now()->addDays(self::ELEMENTS_MAX_AGE_DAYS));
+                Cache::put($waitKey, true, now()->addHours(12));
+            } else {
+                Log::warning('No usable orbit data from CelesTrak', ['norad_id' => $noradId, 'status' => $response->status()]);
+            }
+        } catch (\Exception $e) {
+            Log::warning('Failed to fetch orbit data from CelesTrak', ['norad_id' => $noradId, 'error' => $e->getMessage()]);
+        }
     }
 
     /**
