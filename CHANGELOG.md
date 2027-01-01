@@ -12,6 +12,9 @@ All notable changes to this project will be documented in this file.
 - Fix the direction of the sun on the astronomy page. It was off by 180 degrees whenever the sun was in the south, so around noon it could show north
 - Fix a Dutch sentence under the ISS passes in every language. It is now translated
 - Fix JavaScript errors on the dashboard from the pressure chart
+- Fix the ISS and Tiangong passes on the astronomy page. Without an N2YO key they were random times, and with a key the time was when the station rises, often minutes before you can see it. WeatherNode now calculates the passes from free orbit data of CelesTrak, so no key is needed. A pass is marked as visible when the sky is dark at your station and the sun still lights the space station. Without recent orbit data, N2YO is used if you have a key. If not, the page shows no times
+- Fix the current position of the ISS. It could be up to an hour old, and the free source it came from now puts the ISS in the wrong place. The position of Tiangong now also works without an N2YO key
+- Fix pass times using the timezone of the server instead of your station
 
 ## [2026.12.1] - 2026-12-31
 

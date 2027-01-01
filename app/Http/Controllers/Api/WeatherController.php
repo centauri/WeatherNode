@@ -8,6 +8,7 @@ use App\Models\DailySummary;
 use App\Models\Setting;
 use App\Services\Weather\EcowittService;
 use App\Services\AirQuality\WaqiService;
+use App\Services\Astronomy\ISSService;
 use App\Services\Astronomy\SunMoonService;
 use App\Services\Aviation\MetarService;
 use App\Services\OpenData\KnmiNowcastService;
@@ -440,7 +441,8 @@ class WeatherController extends Controller
      * Reads from cache (populated by weather:poll-external)
      */
     public function astronomy(
-        SunMoonService $sunMoon
+        SunMoonService $sunMoon,
+        ISSService $spaceStations
     ): JsonResponse {
         // Read from cache (populated by poller)
         $sun = Cache::get('astronomy_sun');
@@ -460,10 +462,6 @@ class WeatherController extends Controller
             return $sunMoon->getMeteorShowers();
         });
         
-        // Format ISS data for frontend (cache-only)
-        $issData = null;
-        $issLocation = Cache::get('iss_location');
-
         // Get astronauts in space (cached separately)
         $apiSource = Setting::getValue('iss.astronauts_api_source', 'corquaid');
         $astronautsCacheKey = "astros_in_space_{$apiSource}";
@@ -472,105 +470,15 @@ class WeatherController extends Controller
         $showISS = Setting::getValue('iss.show_iss', true);
         $showTiangong = Setting::getValue('iss.show_tiangong', true);
         
-        // Format ISS data for frontend
-        $issData = null;
-        if ($showISS) {
-            // Get Tiangong passes and location from cache
-            $tiangongPassesData = Cache::get('tiangong_passes');
-            $tiangongLocation = Cache::get('tiangong_location');
-            
-            // Get passes from cache (populated by poller)
-            if ($issPassesData && isset($issPassesData['passes']) && count($issPassesData['passes']) > 0) {
-                $passes = $issPassesData['passes'];
-                
-                // Find next visible pass
-                $nextVisiblePass = null;
-                foreach ($passes as $pass) {
-                    if ($pass['visible'] ?? false) {
-                        $nextVisiblePass = $pass;
-                        break;
-                    }
-                }
-                // If no visible pass found, use first pass
-                if (!$nextVisiblePass) {
-                    $nextVisiblePass = $passes[0] ?? null;
-                }
-                
-                // Calculate distance if we have location
-                $distance = null;
-                if ($issLocation && $issLocation['success']) {
-                    $latitude = Setting::latitude();
-                    $longitude = Setting::longitude();
-                    $distance = $this->calculateDistance(
-                        $latitude,
-                        $longitude,
-                        $issLocation['latitude'],
-                        $issLocation['longitude']
-                    );
-                }
-                
-                $issData = [
-                    'location' => $issLocation,
-                    'next_pass' => $nextVisiblePass,
-                    'all_passes' => $passes,
-                    'pass_source' => $issPassesData['source'] ?? 'unknown',
-                    'pass_note' => $issPassesData['note'] ?? null,
-                    'astronauts' => $issAstronauts,
-                    'distance_km' => $distance ? round($distance) : null,
-                    'altitude_km' => 408, // Average ISS altitude
-                    'speed_kmh' => 27600, // Average orbital speed
-                    'count' => count($passes),
-                ];
-            }
+        $issData = $showISS
+            ? $this->spaceStation($issPassesData, $spaceStations->currentIssPosition() ?? Cache::get('iss_location'), 408)
+            : null;
+        if ($issData !== null) {
+            $issData['astronauts'] = $issAstronauts;
         }
-        
-        // Format Tiangong data for frontend
-        $tiangongData = null;
-        if ($showTiangong) {
-            $tiangongPassesData = Cache::get('tiangong_passes');
-            $tiangongLocation = Cache::get('tiangong_location');
-            
-            if ($tiangongPassesData && isset($tiangongPassesData['passes']) && count($tiangongPassesData['passes']) > 0) {
-                $passes = $tiangongPassesData['passes'];
-                
-                // Find next visible pass
-                $nextVisiblePass = null;
-                foreach ($passes as $pass) {
-                    if ($pass['visible'] ?? false) {
-                        $nextVisiblePass = $pass;
-                        break;
-                    }
-                }
-                if (!$nextVisiblePass) {
-                    $nextVisiblePass = $passes[0] ?? null;
-                }
-                
-                // Calculate distance if we have location
-                $distance = null;
-                if ($tiangongLocation && $tiangongLocation['success']) {
-                    $latitude = Setting::latitude();
-                    $longitude = Setting::longitude();
-                    $distance = $this->calculateDistance(
-                        $latitude,
-                        $longitude,
-                        $tiangongLocation['latitude'],
-                        $tiangongLocation['longitude']
-                    );
-                }
-                
-                $tiangongData = [
-                    'location' => $tiangongLocation,
-                    'next_pass' => $nextVisiblePass,
-                    'all_passes' => $passes,
-                    'pass_source' => $tiangongPassesData['source'] ?? 'unknown',
-                    'pass_note' => $tiangongPassesData['note'] ?? null,
-                    'distance_km' => $distance ? round($distance) : null,
-                    'altitude_km' => 380, // Average Tiangong altitude
-                    'speed_kmh' => 27600, // Average orbital speed
-                    'count' => count($passes),
-                ];
-            }
-        }
+        $tiangongData = $showTiangong
+            ? $this->spaceStation(Cache::get('tiangong_passes'), $spaceStations->currentTiangongPosition() ?? Cache::get('tiangong_location'), 380)
+            : null;
 
         return response()->json([
             'success' => true,
@@ -583,6 +491,44 @@ class WeatherController extends Controller
             'tiangong' => $tiangongData,
             'astronauts' => $issAstronauts, // Shared astronaut data
         ]);
+    }
+
+    /**
+     * Passes and position of a space station for the astronomy page, or null when nothing is known.
+     *
+     * @param  array<string, mixed>|null  $passesData
+     * @param  array<string, mixed>|null  $location
+     * @return array<string, mixed>|null
+     */
+    private function spaceStation(?array $passesData, ?array $location, int $averageAltitude): ?array
+    {
+        $now = now()->getTimestamp();
+        $passes = array_values(array_filter(
+            $passesData['passes'] ?? [],
+            static fn (array $pass): bool => $pass['rise_time'] + $pass['duration_seconds'] > $now
+        ));
+        $located = (bool) ($location['success'] ?? false);
+
+        if ($passes === [] && ! $located) {
+            return null;
+        }
+
+        return [
+            'location' => $location,
+            'next_pass' => collect($passes)->firstWhere('visible', true) ?? $passes[0] ?? null,
+            'all_passes' => $passes,
+            'pass_source' => $passesData['source'] ?? 'unknown',
+            'pass_note' => $passesData['note'] ?? null,
+            'distance_km' => $located ? round($this->calculateDistance(
+                Setting::latitude(),
+                Setting::longitude(),
+                $location['latitude'],
+                $location['longitude']
+            )) : null,
+            'altitude_km' => round($location['altitude'] ?? $averageAltitude),
+            'speed_kmh' => 27600, // Average orbital speed
+            'count' => count($passes),
+        ];
     }
 
     /**

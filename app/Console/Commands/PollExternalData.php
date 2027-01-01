@@ -69,7 +69,6 @@ class PollExternalData extends Command
         'aurora'      => 120,  // 2 hours
         'iss_passes'  => 240,  // 4 hours
         'iss_location'=> 240,  // 4 hours (was 5 min - way too short!)
-        'tiangong'    => 240,  // 4 hours
         'astronauts'  => 240,  // 4 hours
         'metar'       => 120,  // 2 hours
         'earthquake'  => 60,   // 1 hour
@@ -971,6 +970,25 @@ class PollExternalData extends Command
         }
     }
 
+    /**
+     * Also stores an empty list, so passes from orbit data that is now too old do not stay on the page.
+     */
+    private function cacheSpaceStation(string $key, string $label, array $passesData, array $location): void
+    {
+        Cache::put("{$key}_passes", $passesData, now()->addMinutes($this->cacheTTLs['iss_passes']));
+        $this->line('   Cached ' . count($passesData['passes']) . " {$label} upcoming passes (source: {$passesData['source']})");
+
+        // The page calculates the position itself. Only keep one it cannot calculate.
+        if ($location['success'] && $location['source'] !== 'calculated') {
+            Cache::put("{$key}_location", $location, now()->addMinutes($this->cacheTTLs['iss_location']));
+        } else {
+            Cache::forget("{$key}_location");
+        }
+        $this->line($location['success']
+            ? "   {$label} location: {$location['latitude']}, {$location['longitude']} (source: {$location['source']})"
+            : "   {$label} location not available");
+    }
+
     private function pollISS(): bool
     {
         $this->line('🛰️ Polling space station data...');
@@ -982,34 +1000,12 @@ class PollExternalData extends Command
 
             // Poll ISS data if enabled
             if ($showISS) {
-                $passesData = $service->getUpcomingPasses();
-                if ($passesData && isset($passesData['passes']) && count($passesData['passes']) > 0) {
-                    Cache::put('iss_passes', $passesData, now()->addMinutes($this->cacheTTLs['iss_passes']));
-                    $source = $passesData['source'] ?? 'unknown';
-                    $this->line("   Cached " . count($passesData['passes']) . " ISS upcoming passes (source: {$source})");
-                }
-
-                $location = $service->getCurrentLocation();
-                if ($location && $location['success']) {
-                    Cache::put('iss_location', $location, now()->addMinutes($this->cacheTTLs['iss_location']));
-                    $this->line("   Cached ISS location: {$location['latitude']}, {$location['longitude']}");
-                }
+                $this->cacheSpaceStation('iss', 'ISS', $service->getUpcomingPasses(), $service->getCurrentLocation());
             }
 
             // Poll Tiangong data if enabled
             if ($showTiangong) {
-                $passesData = $service->getTiangongPasses();
-                if ($passesData && isset($passesData['passes']) && count($passesData['passes']) > 0) {
-                    Cache::put('tiangong_passes', $passesData, now()->addMinutes($this->cacheTTLs['tiangong']));
-                    $source = $passesData['source'] ?? 'unknown';
-                    $this->line("   Cached " . count($passesData['passes']) . " Tiangong upcoming passes (source: {$source})");
-                }
-
-                $location = $service->getTiangongLocation();
-                if ($location && $location['success']) {
-                    Cache::put('tiangong_location', $location, now()->addMinutes($this->cacheTTLs['tiangong']));
-                    $this->line("   Cached Tiangong location: {$location['latitude']}, {$location['longitude']}");
-                }
+                $this->cacheSpaceStation('tiangong', 'Tiangong', $service->getTiangongPasses(), $service->getTiangongLocation());
             }
 
             // Poll astronauts in space
