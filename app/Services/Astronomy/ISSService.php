@@ -59,7 +59,8 @@ class ISSService
             return $position;
         }
 
-        return Cache::remember($cacheKey, 30, function () use ($noradId) {
+        // Not the key the poller fills, or an old position would be read back as a new one.
+        return Cache::remember("{$cacheKey}_n2yo", 30, function () use ($noradId) {
             try {
                 $n2yoApiKey = Setting::getValue('iss.n2yo_api_key', '');
                 if ($n2yoApiKey) {
@@ -121,14 +122,10 @@ class ISSService
     private function getStationPasses(int $noradId, string $cacheKey): array
     {
         return Cache::remember($cacheKey, 3600, function () use ($noradId) {
-            $passes = $this->calculatePasses($noradId);
-            if ($passes['passes'] !== []) {
-                return $passes;
-            }
-
             // N2YO is second choice: its start is when the station rises, which
             // can be minutes before you can see it.
-            return $this->fetchPassesFromN2YO($noradId) ?: $passes;
+            return $this->calculatePasses($noradId)
+                ?? ($this->fetchPassesFromN2YO($noradId) ?: ['success' => false, 'passes' => [], 'source' => 'none']);
         });
     }
 
@@ -188,16 +185,20 @@ class ISSService
     }
 
     /**
-     * Calculate the passes from the orbit
+     * Calculate the passes from the orbit, or null without usable orbit data.
+     * No passes is a valid answer: far north or south the station never comes high enough.
      */
-    private function calculatePasses(int $noradId): array
+    private function calculatePasses(int $noradId): ?array
     {
         $this->refreshElements($noradId);
         $now = now()->getTimestamp();
-        $passes = $this->orbit($noradId)?->passes($this->latitude, $this->longitude, $now, $now + self::PASS_DAYS * 86400) ?? [];
+        $passes = $this->orbit($noradId)?->passes($this->latitude, $this->longitude, $now, $now + self::PASS_DAYS * 86400);
+        if ($passes === null) {
+            return null;
+        }
 
         return [
-            'success' => $passes !== [],
+            'success' => true,
             'passes' => array_map(fn (array $pass): array => [
                 ...$this->passTimes($pass['start'], $pass['duration']),
                 'visible' => $pass['visible'],

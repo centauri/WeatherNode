@@ -180,8 +180,42 @@ class SpaceStationPassesTest extends TestCase
         $this->assertSame('calculated', app(ISSService::class)->getUpcomingPasses()['source']);
     }
 
+    public function test_no_passes_is_a_valid_answer_that_does_not_need_n2yo(): void
+    {
+        Setting::setValue('iss.n2yo_api_key', 'test', 'string', 'iss');
+        $this->station(89.0, 0.0, 'UTC');
+        $this->fakeCelesTrak();
+
+        $passes = app(ISSService::class)->getUpcomingPasses();
+
+        $this->assertSame([], $passes['passes']);
+        $this->assertSame('calculated', $passes['source']);
+        $this->assertCount(0, Http::recorded(fn ($request): bool => str_contains($request->url(), 'n2yo.com')));
+    }
+
+    public function test_old_passes_and_positions_disappear_when_the_orbit_data_gets_too_old(): void
+    {
+        $this->fakeCelesTrak();
+        $poll = fn () => $this->artisan('weather:poll-external', ['--source' => 'iss', '--force' => true])->assertSuccessful();
+
+        Carbon::setTestNow(Carbon::createFromTimestamp(self::START + 8 * 86400, 'UTC'));
+        $poll();
+        $this->assertNotNull($this->getJson('/api/weather/astronomy')->json('iss.next_pass'));
+        $this->assertNotNull($this->getJson('/api/weather/astronomy')->json('tiangong.next_pass'));
+
+        // Two hours later the elements pass their limit, before the stored page data does.
+        $this->travelSeconds(2 * 86400 - 3600);
+        $poll();
+        $this->travelSeconds(2 * 3600);
+        $poll();
+
+        $this->getJson('/api/weather/astronomy')->assertOk()->assertJsonPath('iss', null)->assertJsonPath('tiangong', null);
+    }
+
     public function test_broken_orbit_data_is_ignored(): void
     {
+        $this->assertNull(SatelliteOrbit::fromElements(['EPOCH' => ''] + self::ISS));
+        $this->assertNull(SatelliteOrbit::fromElements(['EPOCH' => 'tomorrow'] + self::ISS));
         $this->assertNull(SatelliteOrbit::fromElements([]));
         $this->assertNull(SatelliteOrbit::fromElements(['EPOCH' => 'nonsense'] + self::ISS));
         $this->assertNull(SatelliteOrbit::fromElements(['MEAN_MOTION' => 1.0] + self::ISS));

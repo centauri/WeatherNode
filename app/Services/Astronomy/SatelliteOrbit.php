@@ -69,8 +69,14 @@ final class SatelliteOrbit
             }
         }
 
+        // PHP reads an empty or relative date as now, which would make bad data look fresh.
+        $epoch = $elements['EPOCH'] ?? null;
+        if (! is_string($epoch) || preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/', $epoch) !== 1) {
+            return null;
+        }
+
         try {
-            $epoch = new \DateTimeImmutable((string) ($elements['EPOCH'] ?? 'invalid'), new \DateTimeZone('UTC'));
+            $epoch = new \DateTimeImmutable($epoch, new \DateTimeZone('UTC'));
         } catch (\Exception) {
             return null;
         }
