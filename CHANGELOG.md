@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file.
 - Fix the ISS and Tiangong passes on the astronomy page. Without an N2YO key they were random times, and with a key the time was when the station rises, often minutes before you can see it. WeatherNode now calculates the passes from free orbit data of CelesTrak, so no key is needed. A pass is marked as visible when the sky is dark at your station and the sun still lights the space station. Without recent orbit data, N2YO is used if you have a key. If not, the page shows no times
 - Fix the current position of the ISS. It could be up to an hour old, and the free source it came from now puts the ISS in the wrong place. The position of Tiangong now also works without an N2YO key
 - Fix pass times using the timezone of the server instead of your station
+- Fix the region list of the UK Met Office warnings. Seven regions gave "Connection Failed", two had the wrong name ("South West England" showed the warnings for London and the South East, and "South Wales" those for the South West), and North East England was missing. The update changes a saved region to the right one where it can. If you use the Met Office, check your region once under Settings → Weather Alerts (#205)
 
 ## [2026.12.1] - 2026-12-31
 
