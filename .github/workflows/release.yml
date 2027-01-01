@@ -153,11 +153,24 @@ jobs:
           sed -i "s/__COMMIT__/${COMMIT}/" release.json
           sed -i "s/__BUILT_AT__/${BUILT_AT}/" release.json
 
+      # The test run leaves its log, compiled pages and a diagnostics report in
+      # storage/. Unpacking a ZIP with a laravel.log over a site by hand would
+      # replace the log of that site. Keep only the empty folders from git.
+      - name: Remove what the tests left in storage
+        run: git clean -ffdx storage
+
       - name: Create deploy zip
         run: |
           zip -r weathernode-deploy.zip \
             app bootstrap config database public resources routes storage artisan composer.json composer.lock \
             vendor VERSION release.json
+
+          LEFTOVERS="$(unzip -Z1 weathernode-deploy.zip 'storage/*' | grep -vE '(/|/\.gitignore)$' || true)"
+          if [ -n "${LEFTOVERS}" ]; then
+            echo "::error::The ZIP holds files in storage/ that do not belong there"
+            echo "${LEFTOVERS}"
+            exit 1
+          fi
 
       # Nothing may modify the zip after this point, or the published checksum
       # stops matching the artifact people download.

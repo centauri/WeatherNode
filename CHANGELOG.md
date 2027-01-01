@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+- Fix the release ZIP holding a log file, compiled pages and a diagnostics report from the test run on GitHub. If you unpacked the ZIP over your site by hand, that log replaced your own `storage/logs/laravel.log`
+
 ## [2026.12.1] - 2026-12-31
 
 - New: Additional Sensor Feeds under Settings → Additional Sensor Feeds. Add sensors from WeeWX or another source next to your primary live data source, without a second station and without overwriting the primary readings. A feed can be a JSON push, a JSON file WeatherNode fetches, a local file such as `realtime.txt`, a Wunderground or Ecowitt upload, or one of the supported cloud sources. **Discover sensors** lists what a feed sends. Each sensor can fill an empty main station slot, a free extra channel with its own label, or the More Sensors card. Values that are too old are left out, also when a source keeps serving its last file. The admin dashboard shows whether each feed is receiving data. [docs/WEEWX.md](https://github.com/centauri/WeatherNode/blob/v2026.12.1/docs/WEEWX.md) explains how to send WeeWX extra sensors such as `extraTemp1` and `extraHumid1` (#181)
