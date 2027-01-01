@@ -163,26 +163,29 @@ class AlertServiceFactory
         ];
     }
 
+    /**
+     * The regions in the Met Office warning feed, with the names the feed
+     * itself uses. Any other code gives a 404.
+     *
+     * @see https://weather.metoffice.gov.uk/guides/rss
+     */
     private static function getUKRegions(): array
     {
         return [
+            'uk' => 'UK Overview',
+            'ta' => 'Central, Tayside & Fife',
             'dg' => 'Dumfries, Galloway, Lothian & Borders',
-            'ee' => 'East of England',
             'em' => 'East Midlands',
-            'gc' => 'Grampian',
+            'ee' => 'East of England',
+            'gr' => 'Grampian',
             'he' => 'Highlands & Eilean Siar',
-            'hm' => 'Hampshire & Isle of Wight',
-            'ke' => 'Kent, Surrey & Sussex',
-            'ln' => 'London & Greater London',
+            'se' => 'London & South East England',
+            'ne' => 'North East England',
             'nw' => 'North West England',
             'ni' => 'Northern Ireland',
-            'or' => 'Orkney & Shetland',
-            'se' => 'South West England',
-            'sh' => 'Strathclyde',
-            'ss' => 'Central, Tayside & Fife',
-            'sw' => 'South Wales',
-            'ta' => 'Tayside',
-            'uk' => 'UK Overview',
+            'os' => 'Orkney & Shetland',
+            'sw' => 'South West England',
+            'st' => 'Strathclyde',
             'wl' => 'Wales',
             'wm' => 'West Midlands',
             'yh' => 'Yorkshire & Humber',

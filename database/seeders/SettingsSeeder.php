@@ -162,7 +162,7 @@ class SettingsSeeder extends Seeder
             ['key' => 'alerts.ca_region_code', 'value' => 'on-143', 'type' => 'string', 'group' => 'alerts', 'description' => 'Environment Canada region code (e.g., on-143 for Toronto)'],
             
             // UK (Met Office) settings
-            ['key' => 'alerts.uk_region', 'value' => 'se', 'type' => 'string', 'group' => 'alerts', 'description' => 'UK Met Office region code (e.g., se, ln, nw)'],
+            ['key' => 'alerts.uk_region', 'value' => 'se', 'type' => 'string', 'group' => 'alerts', 'description' => 'UK Met Office region code (e.g., se, sw, nw)'],
             
             // Australia (BOM) settings
             ['key' => 'alerts.au_state', 'value' => 'nsw', 'type' => 'string', 'group' => 'alerts', 'description' => 'Australian state code (e.g., nsw, vic, qld)'],
