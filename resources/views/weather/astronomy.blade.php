@@ -432,8 +432,8 @@
                                 </div>
                             </div>
 
-                            <p class="text-xs text-ui-subtle" x-show="currentStation === 'iss' && iss?.pass_note" x-text="iss?.pass_note"></p>
-                            <p class="text-xs text-ui-subtle" x-show="currentStation === 'tiangong' && tiangong?.pass_note" x-text="tiangong?.pass_note"></p>
+                            <p class="text-xs text-ui-subtle" x-cloak x-show="currentStation === 'iss' && iss?.pass_source === 'calculated'">{{ __('Estimated times. Check spotthestation.nasa.gov for exact times.') }}</p>
+                            <p class="text-xs text-ui-subtle" x-cloak x-show="currentStation === 'tiangong' && tiangong?.pass_source === 'calculated'">{{ __('Estimated times.') }}</p>
                         </div>
 
                         <div class="mt-4 pt-4 border-t border-ui-line/10 grid grid-cols-2 gap-4 text-sm">

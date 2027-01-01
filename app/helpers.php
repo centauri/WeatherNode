@@ -57,6 +57,17 @@ if (! function_exists('localeCanonicalUrl')) {
     }
 }
 
+if (! function_exists('onPublicPage')) {
+    /**
+     * Whether the current page is one of the given public routes, with or
+     * without a locale in the URL (/forecast and /de-de/forecast).
+     */
+    function onPublicPage(string ...$names): bool
+    {
+        return request()->routeIs(...$names, ...array_map(static fn (string $name): string => 'locale.' . $name, $names));
+    }
+}
+
 if (! function_exists('dockerAdminSetupPending')) {
     /**
      * First-run setup is available only for a brand-new install.

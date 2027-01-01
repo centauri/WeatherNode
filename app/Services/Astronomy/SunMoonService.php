@@ -17,6 +17,51 @@ class SunMoonService
     private float $longitude;
     private string $timezone;
 
+    /** Event name => translation key of its explanation. */
+    private const EVENT_HINTS = [
+        'New Moon' => 'New Moon hint',
+        'First Quarter' => 'First Quarter hint',
+        'Full Moon' => 'Full Moon hint',
+        'Last Quarter' => 'Last Quarter hint',
+        'Supermoon' => 'Supermoon hint',
+        'Blue Moon' => 'Blue Moon hint',
+        'Spring Equinox' => 'Spring Equinox hint',
+        'Summer Solstice' => 'Summer Solstice hint',
+        'Autumn Equinox' => 'Autumn Equinox hint',
+        'Winter Solstice' => 'Winter Solstice hint',
+        'Penumbral Lunar Eclipse' => 'Penumbral Lunar Eclipse hint',
+        'Total Solar Eclipse' => 'Total Solar Eclipse hint',
+        'Partial Solar Eclipse' => 'Partial Solar Eclipse hint',
+        'Annular Solar Eclipse' => 'Annular Solar Eclipse hint',
+        'Total Lunar Eclipse' => 'Total Lunar Eclipse hint',
+        'Partial Lunar Eclipse' => 'Partial Lunar Eclipse hint',
+        'Hybrid Solar Eclipse' => 'Hybrid Solar Eclipse hint',
+        'Mercury at greatest elongation' => 'Mercury at greatest elongation hint',
+        'Venus at greatest elongation' => 'Venus at greatest elongation hint',
+        'Venus at greatest brilliancy' => 'Venus at greatest brilliancy hint',
+        'Mars at opposition' => 'Mars at opposition hint',
+        'Jupiter at opposition' => 'Jupiter at opposition hint',
+        'Saturn at opposition' => 'Saturn at opposition hint',
+        'Uranus at opposition' => 'Uranus at opposition hint',
+        'Neptune at opposition' => 'Neptune at opposition hint',
+        'Mars-Saturn conjunction' => 'Planetary conjunction hint',
+        'Jupiter-Mercury conjunction' => 'Planetary conjunction hint',
+        'Venus-Saturn conjunction' => 'Planetary conjunction hint',
+        'Venus-Jupiter conjunction' => 'Planetary conjunction hint',
+        'Venus-Mars conjunction' => 'Planetary conjunction hint',
+        'Venus-Neptune conjunction' => 'Planetary conjunction hint',
+        'Saturn-Neptune conjunction' => 'Saturn-Neptune conjunction hint',
+        'Jupiter-Saturn great conjunction' => 'Jupiter-Saturn great conjunction hint',
+        'Earth at Perihelion' => 'Earth at Perihelion hint',
+        'Earth at Aphelion' => 'Earth at Aphelion hint',
+        'Zodiacal Light (evening)' => 'Zodiacal Light (evening) hint',
+        'Zodiacal Light (morning)' => 'Zodiacal Light (morning) hint',
+        'Seven-planet parade' => 'Seven-planet parade hint',
+        'Six-planet alignment (morning)' => 'Six-planet alignment morning hint',
+        'Six-planet alignment (evening)' => 'Six-planet alignment evening hint',
+        'Transit of Mercury' => 'Transit of Mercury hint',
+    ];
+
     public function __construct()
     {
         $this->latitude = Setting::latitude();
@@ -230,17 +275,8 @@ class SunMoonService
 
         $suny = (-1 * $coslat * $cosddat * $sinHA);
         $sunx = ($sinddat - $sinlat * $sinalt);
-        $sunA1 = atan2($suny, $sunx);
-
-        if ($sunx < 0) {
-            $sunazr = (M_PI + $sunA1);
-        } elseif ($suny < 0) {
-            $sunazr = ((2 * M_PI) + $sunA1);
-        } else {
-            $sunazr = ($sunA1);
-        }
-
-        $azimuth = rad2deg($sunazr);
+        // atan2 already picks the right quadrant.
+        $azimuth = rad2deg(atan2($suny, $sunx));
         if ($azimuth < 0) {
             $azimuth += 360;
         }
@@ -1040,6 +1076,20 @@ class SunMoonService
     }
 
     /**
+     * Every hint key an event can have, for pages that translate them in JavaScript.
+     *
+     * @return list<string>
+     */
+    public static function eventHintKeys(): array
+    {
+        return array_values(array_unique([
+            'Comet hint',
+            'Meteor shower peak hint',
+            ...array_values(self::EVENT_HINTS),
+        ]));
+    }
+
+    /**
      * Return the translation key for an event's explanation (hint), or null if none.
      */
     private function getEventHintKey(array $event): ?string
@@ -1054,51 +1104,7 @@ class SunMoonService
             return 'Meteor shower peak hint';
         }
 
-        $hintMap = [
-            'New Moon' => 'New Moon hint',
-            'First Quarter' => 'First Quarter hint',
-            'Full Moon' => 'Full Moon hint',
-            'Last Quarter' => 'Last Quarter hint',
-            'Supermoon' => 'Supermoon hint',
-            'Blue Moon' => 'Blue Moon hint',
-            'Spring Equinox' => 'Spring Equinox hint',
-            'Summer Solstice' => 'Summer Solstice hint',
-            'Autumn Equinox' => 'Autumn Equinox hint',
-            'Winter Solstice' => 'Winter Solstice hint',
-            'Penumbral Lunar Eclipse' => 'Penumbral Lunar Eclipse hint',
-            'Total Solar Eclipse' => 'Total Solar Eclipse hint',
-            'Partial Solar Eclipse' => 'Partial Solar Eclipse hint',
-            'Annular Solar Eclipse' => 'Annular Solar Eclipse hint',
-            'Total Lunar Eclipse' => 'Total Lunar Eclipse hint',
-            'Partial Lunar Eclipse' => 'Partial Lunar Eclipse hint',
-            'Hybrid Solar Eclipse' => 'Hybrid Solar Eclipse hint',
-            'Mercury at greatest elongation' => 'Mercury at greatest elongation hint',
-            'Venus at greatest elongation' => 'Venus at greatest elongation hint',
-            'Venus at greatest brilliancy' => 'Venus at greatest brilliancy hint',
-            'Mars at opposition' => 'Mars at opposition hint',
-            'Jupiter at opposition' => 'Jupiter at opposition hint',
-            'Saturn at opposition' => 'Saturn at opposition hint',
-            'Uranus at opposition' => 'Uranus at opposition hint',
-            'Neptune at opposition' => 'Neptune at opposition hint',
-            'Mars-Saturn conjunction' => 'Planetary conjunction hint',
-            'Jupiter-Mercury conjunction' => 'Planetary conjunction hint',
-            'Venus-Saturn conjunction' => 'Planetary conjunction hint',
-            'Venus-Jupiter conjunction' => 'Planetary conjunction hint',
-            'Venus-Mars conjunction' => 'Planetary conjunction hint',
-            'Venus-Neptune conjunction' => 'Planetary conjunction hint',
-            'Saturn-Neptune conjunction' => 'Saturn-Neptune conjunction hint',
-            'Jupiter-Saturn great conjunction' => 'Jupiter-Saturn great conjunction hint',
-            'Earth at Perihelion' => 'Earth at Perihelion hint',
-            'Earth at Aphelion' => 'Earth at Aphelion hint',
-            'Zodiacal Light (evening)' => 'Zodiacal Light (evening) hint',
-            'Zodiacal Light (morning)' => 'Zodiacal Light (morning) hint',
-            'Seven-planet parade' => 'Seven-planet parade hint',
-            'Six-planet alignment (morning)' => 'Six-planet alignment morning hint',
-            'Six-planet alignment (evening)' => 'Six-planet alignment evening hint',
-            'Transit of Mercury' => 'Transit of Mercury hint',
-        ];
-
-        return $hintMap[$name] ?? null;
+        return self::EVENT_HINTS[$name] ?? null;
     }
 
     /**

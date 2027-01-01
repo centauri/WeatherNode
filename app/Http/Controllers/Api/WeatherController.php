@@ -1272,7 +1272,7 @@ class WeatherController extends Controller
 
         // Determine active tab: default based on arriving route
         $activeTab = $request->input('tab',
-            $request->routeIs('pollen') ? 'pollen' : ($request->routeIs('noise') ? 'noise' : 'airquality')
+            onPublicPage('pollen') ? 'pollen' : (onPublicPage('noise') ? 'noise' : 'airquality')
         );
         if (!in_array($activeTab, ['airquality', 'noise', 'pollen'], true)) {
             $activeTab = 'airquality';
