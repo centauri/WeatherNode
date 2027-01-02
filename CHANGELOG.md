@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
 - Fix the current position of the ISS. It could be up to an hour old, and the free source it came from now puts the ISS in the wrong place. The position of Tiangong now also works without an N2YO key
 - Fix pass times using the timezone of the server instead of your station
 - Fix the region list of the UK Met Office warnings. Seven regions gave "Connection Failed", two had the wrong name ("South West England" showed the warnings for London and the South East, and "South Wales" those for the South West), and North East England was missing. The update changes a saved region to the right one where it can. If you use the Met Office, check your region once under Settings → Weather Alerts (#205)
+- Fix the rain total of a day disappearing when the rain sensor missed the last reading before midnight, for example with Netatmo. A missing temperature could also change the lowest temperature of the day, and made the fetch fail. To get a day back that lost its rain, run `php artisan weather:summarize 2027-01-01` with the date of that day (#208)
 
 ## [2026.12.1] - 2026-12-31
 

@@ -76,18 +76,18 @@ class ClimateRecord extends Model
      * Update records if new extremes are found. The year is the one the reading
      * was taken in: around New Year that is not always the current one.
      */
-    public function updateIfRecord(float $high, float $low, ?float $wind = null, ?float $rain = null, ?int $year = null): bool
+    public function updateIfRecord(?float $high, ?float $low, ?float $wind = null, ?float $rain = null, ?int $year = null): bool
     {
         $updated = false;
         $year ??= StationDay::now()->year;
 
-        if ($this->isNewHighRecord($high)) {
+        if ($high !== null && $this->isNewHighRecord($high)) {
             $this->record_high = $high;
             $this->record_high_year = $year;
             $updated = true;
         }
 
-        if ($this->isNewLowRecord($low)) {
+        if ($low !== null && $this->isNewLowRecord($low)) {
             $this->record_low = $low;
             $this->record_low_year = $year;
             $updated = true;
