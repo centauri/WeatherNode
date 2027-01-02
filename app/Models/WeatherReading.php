@@ -445,6 +445,20 @@ class WeatherReading extends Model
     }
 
     /**
+     * Sources give the time of a strike in UTC, and the database keeps times in
+     * the timezone of the server. Without this, the strike was hours off on a
+     * server that does not run on UTC.
+     */
+    public function setLightningTimeAttribute(mixed $value): void
+    {
+        if ($value instanceof \DateTimeInterface) {
+            $value = \Illuminate\Support\Carbon::instance($value)->setTimezone(config('app.timezone'));
+        }
+
+        $this->attributes['lightning_time'] = $value === null ? null : $this->fromDateTime($value);
+    }
+
+    /**
      * Get lightning time ago in human-readable format
      */
     public function getLightningTimeAgoAttribute(): ?string

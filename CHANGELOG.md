@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- New: show lightning from a second station. An Additional Sensor Feed can now fill the lightning distance, the time of the last strike and the number of strikes, when your primary station has no lightning sensor. For example an Ecowitt gateway with a WH57 next to a Davis station: enter the Ecowitt cloud keys and MAC address, add a feed of type **Ecowitt Cloud API** under Settings → Additional Sensor Feeds, click **Discover sensors**, turn off the sensors you do not want, and save. If you already have such a feed, set its lightning sensors to **Fill main station slot** and save it again (#186)
+- Fix the time of the last lightning strike being hours off when the server does not run on UTC
 - Fix the release ZIP holding a log file, compiled pages and a diagnostics report from the test run on GitHub. If you unpacked the ZIP over your site by hand, that log replaced your own `storage/logs/laravel.log`
 - Fix pages with a language in the address. `/en-us/aviation` gave a 404, `/en-us/pollen` and `/en-us/noise` opened the Air Quality tab, and a day in the history or an airport could not be opened. The menu now also highlights the current page there
 - Fix Sky Events on the dashboard showing texts such as "New Moon hint" instead of the explanation
