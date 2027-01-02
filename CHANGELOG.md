@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+- Fix stations that send a `clientraw.txt`, such as Weather Display, showing sensors that do not exist, thanks to @svalkaer. Weather Display writes a fixed number for a missing sensor, such as -100 °C or 255 °C. Those were saved as real readings of the extra temperature, extra humidity and soil sensors. The update also removes the ones that were already saved, so you get no warning that these sensors failed (#211)
+- Fix `clientraw.txt` values that are a text, such as `--`, being saved as 0. The average wind direction now also uses the 10 minute average, when the file has one (#211)
+- If you install by hand, run `php artisan migrate` after updating. Docker and the built-in updater run migrations for you
+
 ## [2027.01.0] - 2027-01-02
 
 - New: show lightning from a second station. An Additional Sensor Feed can now fill the lightning distance, the time of the last strike and the number of strikes, when your primary station has no lightning sensor. For example an Ecowitt gateway with a WH57 next to a Davis station: enter the Ecowitt cloud keys and MAC address, add a feed of type **Ecowitt Cloud API** under Settings → Additional Sensor Feeds, click **Discover sensors**, turn off the sensors you do not want, and save. If you already have such a feed, set its lightning sensors to **Fill main station slot** and save it again (#186)
