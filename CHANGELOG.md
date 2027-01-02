@@ -272,7 +272,7 @@ All notable changes to this project will be documented in this file.
 - Weather alerts widget shows up to 3 alerts with severity colors
 - Fixed Docker multi-arch image `manifest unknown` pull errors
 
-## [2027.01.1] - 2027-01-02
+## [Unreleased]
 
 ### Added
 
