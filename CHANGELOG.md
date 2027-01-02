@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 
 - Fix stations that send a `clientraw.txt`, such as Weather Display, showing sensors that do not exist, thanks to @svalkaer. Weather Display writes a fixed number for a missing sensor, such as -100 °C or 255 °C. Those were saved as real readings of the extra temperature, extra humidity and soil sensors. The update also removes the ones that were already saved, so you get no warning that these sensors failed (#211)
 - Fix `clientraw.txt` values that are a text, such as `--`, being saved as 0. The average wind direction now also uses the 10 minute average, when the file has one (#211)
+- Fix the wind gust of a `clientraw.txt` station staying too high. It was the highest gust of the last hour, so a gust stayed on screen for an hour, and a gust from before midnight could count for the next day. It is now a gust of the last 10 minutes at most. The highest gust of the day still counts a peak between two readings
 - If you install by hand, run `php artisan migrate` after updating. Docker and the built-in updater run migrations for you
 
 ## [2027.01.0] - 2027-01-02
