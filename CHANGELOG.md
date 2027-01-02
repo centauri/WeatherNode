@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ---
 
-## [Unreleased]
+## [2027.01.0] - 2027-01-02
 
 - New: show lightning from a second station. An Additional Sensor Feed can now fill the lightning distance, the time of the last strike and the number of strikes, when your primary station has no lightning sensor. For example an Ecowitt gateway with a WH57 next to a Davis station: enter the Ecowitt cloud keys and MAC address, add a feed of type **Ecowitt Cloud API** under Settings → Additional Sensor Feeds, click **Discover sensors**, turn off the sensors you do not want, and save. If you already have such a feed, set its lightning sensors to **Fill main station slot** and save it again (#186)
 - Fix the time of the last lightning strike being hours off when the server does not run on UTC
@@ -19,6 +19,7 @@ All notable changes to this project will be documented in this file.
 - Fix pass times using the timezone of the server instead of your station
 - Fix the region list of the UK Met Office warnings. Seven regions gave "Connection Failed", two had the wrong name ("South West England" showed the warnings for London and the South East, and "South Wales" those for the South West), and North East England was missing. The update changes a saved region to the right one where it can. If you use the Met Office, check your region once under Settings → Weather Alerts (#205)
 - Fix the rain total of a day disappearing when the rain sensor missed the last reading before midnight, for example with Netatmo. A missing temperature could also change the lowest temperature of the day, and made the fetch fail. To get a day back that lost its rain, run `php artisan weather:summarize 2027-01-01` with the date of that day (#208)
+- If you install by hand, run `php artisan migrate` after updating. Docker and the built-in updater run migrations for you
 
 ## [2026.12.1] - 2026-12-31
 
