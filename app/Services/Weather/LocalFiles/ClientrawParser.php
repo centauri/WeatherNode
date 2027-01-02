@@ -21,6 +21,8 @@ class ClientrawParser
 
     private const NO_SOIL_MOISTURE = 255.0;
 
+    private const RECENT_GUST_MINUTES = 10;
+
     public function parse(string $filePath): ?array
     {
         if (!is_file($filePath)) {
@@ -58,7 +60,7 @@ class ClientrawParser
             'indoor_humidity' => $this->getFloat($parts, 13),
             'pressure_rel' => $this->getFloat($parts, 6),
             'wind_speed' => UnitConverter::knotsToKmh($this->getFloat($parts, 2)),
-            'wind_gust' => UnitConverter::knotsToKmh($this->getFloat($parts, 133)),
+            'wind_gust' => UnitConverter::knotsToKmh($this->getGust($parts)),
             'wind_direction' => $this->getInt($parts, 3),
             'wind_speed_avg_10m' => UnitConverter::knotsToKmh($this->getFloat($parts, 158)),
             // Older versions have no field 176, and an average without a stated period in 117.
@@ -132,6 +134,43 @@ class ClientrawParser
         $number = (float) $value;
 
         return $number <= self::NO_SENSOR ? null : $number;
+    }
+
+    /**
+     * The file has the highest gust of the last hour (133) with its time (134),
+     * and the one of the last minute (140). The last minute alone is not enough:
+     * the highest gust of the day comes from the saved readings, so a peak
+     * between two readings would be lost.
+     */
+    private function getGust(array $parts): ?float
+    {
+        $lastHour = $this->getFloat($parts, 133);
+        $lastMinute = $this->getFloat($parts, 140);
+        $age = $this->minutesSince($parts, 134);
+
+        if ($lastMinute === null || $age === null || ($age >= 0 && $age < self::RECENT_GUST_MINUTES)) {
+            return $lastHour ?? $lastMinute;
+        }
+
+        // The gusts are whole knots, so a gust can be just below the wind speed.
+        return max($lastMinute, $this->getFloat($parts, 2) ?? 0.0);
+    }
+
+    /** Negative for a time of yesterday. Times look like 14:02, 3:14AM or 8:25_AM. */
+    private function minutesSince(array $parts, int $index): ?int
+    {
+        $hour = $this->getInt($parts, 29);
+        $minute = $this->getInt($parts, 30);
+        if ($hour === null || $minute === null || !preg_match('/^(\d{1,2}):(\d{2})_?([AP]M)?$/i', $parts[$index] ?? '', $time)) {
+            return null;
+        }
+
+        $timeHour = (int) $time[1];
+        if (isset($time[3])) {
+            $timeHour = $timeHour % 12 + (strtoupper($time[3]) === 'PM' ? 12 : 0);
+        }
+
+        return $hour * 60 + $minute - $timeHour * 60 - (int) $time[2];
     }
 
     private function getExtraTemperature(array $parts, int $index): ?float
