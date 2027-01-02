@@ -221,14 +221,19 @@ class FetchWeatherData extends Command
             $summary->date = $date;
         }
 
+        // A sensor can miss a reading. That says nothing about the day, so a
+        // missing value never replaces one that was measured (#208).
+
         // Update high temperature
-        if ($summary->temp_high === null || $reading->temperature > $summary->temp_high) {
+        if ($reading->temperature !== null
+            && ($summary->temp_high === null || $reading->temperature > $summary->temp_high)) {
             $summary->temp_high = $reading->temperature;
             $summary->temp_high_time = $measured->format('H:i:s');
         }
 
         // Update low temperature
-        if ($summary->temp_low === null || $reading->temperature < $summary->temp_low) {
+        if ($reading->temperature !== null
+            && ($summary->temp_low === null || $reading->temperature < $summary->temp_low)) {
             $summary->temp_low = $reading->temperature;
             $summary->temp_low_time = $measured->format('H:i:s');
         }
@@ -240,7 +245,9 @@ class FetchWeatherData extends Command
         }
 
         // Update rain total
-        $summary->rain_total = $reading->rain_daily;
+        if ($reading->rain_daily !== null) {
+            $summary->rain_total = $reading->rain_daily;
+        }
 
         // Update rain rate max
         if ($summary->rain_rate_max === null || $reading->rain_rate > $summary->rain_rate_max) {
