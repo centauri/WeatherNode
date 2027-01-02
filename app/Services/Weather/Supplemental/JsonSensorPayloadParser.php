@@ -338,6 +338,10 @@ final class JsonSensorPayloadParser
             return (bool) $numeric;
         }
 
+        if ($column === 'lightning_distance') {
+            return round($units === 'us' || str_starts_with($units, 'mi') ? $numeric * 1.609344 : $numeric, 1);
+        }
+
         return is_int($value) ? $value : round($numeric, 2);
     }
 

@@ -6,6 +6,7 @@ namespace App\Support;
 
 use App\Models\Setting;
 use App\Models\WeatherReading;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Str;
 
 /**
@@ -72,6 +73,10 @@ final class SupplementalFeeds
         'water_temperature' => ['label' => 'Water temperature', 'kind' => 'temp', 'unit' => '°C'],
         'co2' => ['label' => 'CO2', 'kind' => 'number', 'unit' => 'ppm'],
         'pm10' => ['label' => 'PM10', 'kind' => 'number', 'unit' => 'µg/m³'],
+        'lightning_distance' => ['label' => 'Lightning distance', 'kind' => 'number', 'unit' => 'km'],
+        'lightning_time' => ['label' => 'Last lightning strike', 'kind' => 'number', 'unit' => ''],
+        'lightning_count' => ['label' => 'Lightning strikes', 'kind' => 'number', 'unit' => ''],
+        'lightning_count_daily' => ['label' => 'Lightning strikes today', 'kind' => 'number', 'unit' => ''],
     ];
 
     /**
@@ -104,6 +109,7 @@ final class SupplementalFeeds
         'rain' => [0, 50000],
         'uv_index' => [0, 50], 'solar_radiation' => [0, 3000], 'lux' => [0, 500000],
         'co2' => [0, 100000], 'pm' => [0, 10000],
+        'lightning_distance' => [0, 1000], 'lightning_count' => [0, 1000000],
     ];
 
     /**
@@ -130,6 +136,9 @@ final class SupplementalFeeds
     {
         if (str_starts_with($column, 'leak_')) {
             return is_bool($value) || $value === 0 || $value === 1;
+        }
+        if ($column === 'lightning_time') {
+            return $value instanceof CarbonInterface && $value->year >= 2000;
         }
         if (! is_int($value) && ! is_float($value)) {
             return false;

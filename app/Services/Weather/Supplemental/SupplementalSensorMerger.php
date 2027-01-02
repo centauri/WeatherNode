@@ -63,6 +63,13 @@ final class SupplementalSensorMerger
 
         $channelSources = is_array($supplemental['supplemental_channels'] ?? null) ? $supplemental['supplemental_channels'] : [];
 
+        // Distance, time and count describe the same strikes, so they all come
+        // from one sensor: the primary's own, or that of the first feed.
+        $hasLightning = false;
+        foreach ($reading as $column => $value) {
+            $hasLightning = $hasLightning || ($value !== null && str_starts_with((string) $column, 'lightning_'));
+        }
+
         foreach ($feed['mappings'] ?? [] as $mapping) {
             if (! is_array($mapping) || ! ($mapping['enabled'] ?? true)) {
                 continue;
@@ -94,6 +101,16 @@ final class SupplementalSensorMerger
                 $column = is_string($target) && $target !== '' ? $target : $sourceField;
                 if (! isset(SupplementalFeeds::PRIMARY_FILLABLE[$column])) {
                     continue;
+                }
+                if (str_starts_with($column, 'lightning_')) {
+                    if ($hasLightning) {
+                        continue;
+                    }
+                    $value = match (true) {
+                        $column === 'lightning_time' => MeasuredAt::parse($value),
+                        is_float($value) => (int) round($value),
+                        default => $value,
+                    };
                 }
                 if ($this->isFilled($reading, $column) || ! SupplementalFeeds::accepts($column, $value)) {
                     continue;
