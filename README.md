@@ -13,6 +13,10 @@ The public dashboard — live station readings, the current forecast, and the da
 
 ![WeatherNode dashboard showing live weather station data, forecast and charts](screenshots/dashboard.webp)
 
+| Dashboard layout for a TV or tablet | Another theme (Ocean, light) |
+| --- | --- |
+| ![WeatherNode dashboard layout showing all weather widgets on one wide screen](screenshots/dashboard-tv.webp) | ![WeatherNode dashboard in the light Ocean theme](screenshots/dashboard-theme.webp) |
+
 | Precipitation radar | Community stations map |
 | --- | --- |
 | ![Precipitation radar centred on the station location](screenshots/radar.webp) | ![Map of community weather stations that opted in to share their location](screenshots/community-stations.webp) |
@@ -22,6 +26,10 @@ The admin panel — a dashboard with live ingest stats and station status, and s
 ![WeatherNode admin dashboard with live ingest statistics, station info, battery and sensor status](screenshots/admin-dashboard.webp)
 
 ![WeatherNode admin settings showing dozens of configurable data sources and integrations](screenshots/admin-settings.webp)
+
+Additional sensor feeds add extra sensors from WeeWX or another source next to your main station:
+
+![Admin page for additional sensor feeds with a WeeWX feed and its sensor mappings](screenshots/admin-sensor-feeds.webp)
 
 ### More pages
 
