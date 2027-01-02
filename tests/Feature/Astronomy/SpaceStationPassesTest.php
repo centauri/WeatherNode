@@ -9,6 +9,7 @@ use App\Services\Astronomy\ISSService;
 use App\Services\Astronomy\SatelliteOrbit;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -125,6 +126,19 @@ class SpaceStationPassesTest extends TestCase
 
         $this->assertNotEmpty($passes);
         $this->assertGreaterThan(now()->getTimestamp(), $passes[0]['rise_time'] + $passes[0]['duration_seconds']);
+    }
+
+    public function test_random_times_kept_by_the_previous_version_are_not_used_after_an_update(): void
+    {
+        $this->fakeCelesTrak();
+        $random = ['success' => true, 'passes' => [['rise_time' => self::START + 600, 'duration_seconds' => 395, 'visible' => true, 'approximate' => true]], 'source' => 'estimated'];
+        Cache::put('iss_passes_40.71_-74', $random, 3600);
+        Cache::put('tiangong_passes_40.71_-74', $random, 3600);
+
+        $this->artisan('weather:poll-external', ['--source' => 'iss', '--force' => true])->assertSuccessful();
+
+        $this->assertSame('calculated', Cache::get('iss_passes')['source']);
+        $this->assertSame('calculated', Cache::get('tiangong_passes')['source']);
     }
 
     public function test_there_are_no_made_up_times_without_orbit_data(): void

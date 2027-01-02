@@ -104,7 +104,7 @@ class ISSService
      */
     public function getUpcomingPasses(): array
     {
-        return $this->getStationPasses(self::ISS_NORAD_ID, "iss_passes_{$this->latitude}_{$this->longitude}");
+        return $this->getStationPasses(self::ISS_NORAD_ID, "iss_orbit_passes_{$this->latitude}_{$this->longitude}");
     }
 
     /**
@@ -112,7 +112,7 @@ class ISSService
      */
     public function getTiangongPasses(): array
     {
-        return $this->getStationPasses(self::TIANGONG_NORAD_ID, "tiangong_passes_{$this->latitude}_{$this->longitude}");
+        return $this->getStationPasses(self::TIANGONG_NORAD_ID, "tiangong_orbit_passes_{$this->latitude}_{$this->longitude}");
     }
 
     /**
@@ -121,6 +121,7 @@ class ISSService
      */
     private function getStationPasses(int $noradId, string $cacheKey): array
     {
+        // Versions before 2027 kept random times under "{station}_passes_{lat}_{lon}".
         return Cache::remember($cacheKey, 3600, function () use ($noradId) {
             // N2YO is second choice: its start is when the station rises, which
             // can be minutes before you can see it.

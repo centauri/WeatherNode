@@ -93,9 +93,9 @@ jobs:
             exit 1
           fi
 
-          # Keep latest-tagged versions and the newest N year-based release tags.
-          keep_latest_ids="$(echo "${normalized}" | jq -r '
-            [ .[] | select(.tags | index("latest")) | .id ] | unique | .[]
+          # Keep the latest and edge images and the newest N year-based release tags.
+          keep_moving_ids="$(echo "${normalized}" | jq -r '
+            [ .[] | select(.tags | (index("latest") or index("edge"))) | .id ] | unique | .[]
           ')"
 
           keep_release_ids="$(echo "${normalized}" | jq -r --argjson keep "${KEEP_RELEASES}" '
@@ -109,7 +109,7 @@ jobs:
             | .[]
           ')"
 
-          keep_ids="$(printf "%s\n%s\n" "${keep_latest_ids}" "${keep_release_ids}" | awk 'NF' | sort -u)"
+          keep_ids="$(printf "%s\n%s\n" "${keep_moving_ids}" "${keep_release_ids}" | awk 'NF' | sort -u)"
 
           # Multi-arch images store their platform manifests as untagged package versions.
           # Resolve every retained tag's index and protect the child digests it references.
@@ -199,8 +199,11 @@ jobs:
           # - untagged versions not referenced by retained multi-arch indexes
           # - versions tagged with main-*
           # - old release-tagged versions beyond keep window
+          # Nothing from the last day: a build uploads its platform images before
+          # the tag that refers to them, so they look unused until it is done.
           delete_ids="$(echo "${normalized}" | jq -r '
             .[]
+            | select((.created_at | fromdateiso8601) < (now - 86400))
             | . as $v
             | ($v.tags | length) as $tag_count
             | ($v.tags | map(test("^main-")) | any) as $is_main_sha
