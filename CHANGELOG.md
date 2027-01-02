@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ---
 
-## [Unreleased]
+## [2027.01.1] - 2027-01-02
 
 - Fix stations that send a `clientraw.txt`, such as Weather Display, showing sensors that do not exist, thanks to @svalkaer. Weather Display writes a fixed number for a missing sensor, such as -100 °C or 255 °C. Those were saved as real readings of the extra temperature, extra humidity and soil sensors. The update also removes the ones that were already saved, so you get no warning that these sensors failed (#211)
 - Fix `clientraw.txt` values that are a text, such as `--`, being saved as 0. The average wind direction now also uses the 10 minute average, when the file has one (#211)
@@ -272,7 +272,7 @@ All notable changes to this project will be documented in this file.
 - Weather alerts widget shows up to 3 alerts with severity colors
 - Fixed Docker multi-arch image `manifest unknown` pull errors
 
-## [Unreleased]
+## [2027.01.1] - 2027-01-02
 
 ### Added
 
